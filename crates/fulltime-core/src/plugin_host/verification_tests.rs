@@ -8,8 +8,11 @@ use std::net::TcpListener;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use super::bindings::fulltime::plugin_api::host::Host;
+use super::host_impl::{HostState, scoped_client};
 use super::test_support::build_fixture;
 use super::{PluginHost, PluginHostError, ProviderError};
+use crate::constants::{MAX_REDIRECTS, MAX_RESPONSE_BYTES};
 
 type TestResult = Result<(), Box<dyn Error>>;
 type Server = JoinHandle<std::io::Result<()>>;
@@ -37,24 +40,55 @@ fn denial(host: &mut PluginHost, probe: &str) -> Result<String, Box<dyn Error>> 
     }
 }
 
-/// Serves one canned HTTP response on a loopback port.
-fn serve_once(response: String) -> Result<(u16, Server), Box<dyn Error>> {
+/// Serves canned HTTP responses, one per connection, on a loopback port.
+fn serve(responses: Vec<String>) -> Result<(u16, Server), Box<dyn Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let server = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept()?;
-        // Closing with unread request bytes resets the connection.
-        let mut request = Vec::new();
-        let mut chunk = [0; 1024];
-        while !request.windows(4).any(|end| end == b"\r\n\r\n") {
-            match stream.read(&mut chunk)? {
-                0 => break,
-                read => request.extend_from_slice(&chunk[..read]),
+        for response in responses {
+            let (mut stream, _) = listener.accept()?;
+            // Closing with unread request bytes resets the connection.
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                match stream.read(&mut chunk)? {
+                    0 => break,
+                    read => request.extend_from_slice(&chunk[..read]),
+                }
             }
+            stream.write_all(response.as_bytes())?;
         }
-        stream.write_all(response.as_bytes())
+        Ok(())
     });
     Ok((port, server))
+}
+
+fn serve_once(response: String) -> Result<(u16, Server), Box<dyn Error>> {
+    serve(vec![response])
+}
+
+fn ok_response() -> String {
+    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_owned()
+}
+
+fn redirect_to(location: &str) -> String {
+    format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+             Connection: close\r\n\r\n")
+}
+
+/// Loads the fixture and fetches `url` through it, with `hosts` declared.
+fn fixture_fetch(hosts: &[&str], url: &str) -> Result<Result<(), PluginHostError>, Box<dyn Error>> {
+    let mut host = PluginHost::new()?;
+    load_fixture(&mut host, "fixture", hosts)?;
+    Ok(host.fetch_metadata("fixture", &format!("fetch:{url}"))
+           .map(drop))
+}
+
+/// Like [`fixture_fetch`] for loopback, expecting a failure message.
+fn loopback_denial(url: &str) -> Result<String, Box<dyn Error>> {
+    let mut host = PluginHost::new()?;
+    load_fixture(&mut host, "fixture", &["127.0.0.1", "declared.invalid"])?;
+    denial(&mut host, &format!("fetch:{url}"))
 }
 
 /// A loopback listener that must never be connected to.
@@ -109,38 +143,100 @@ fn plugin_cannot_fetch_an_undeclared_host() -> TestResult {
 #[test]
 fn redirect_to_an_undeclared_host_is_not_followed() -> TestResult {
     let (listener, undeclared_port) = untouched_listener()?;
-    let (port, server) = serve_once(format!(
-        "HTTP/1.1 302 Found\r\nLocation: http://localhost:{undeclared_port}/\r\n\
-         Content-Length: 0\r\nConnection: close\r\n\r\n"
-    ))?;
-    let mut host = PluginHost::new()?;
-    load_fixture(&mut host, "fixture", &["127.0.0.1"])?;
+    let (port, server) = serve_once(redirect_to(&format!("http://localhost:{undeclared_port}/")))?;
 
-    // The redirect target never answers, so a followed redirect would hang.
-    let waiting = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(5));
-        listener.accept().map(drop).map_err(|err| err.kind())
-    });
-    denial(&mut host, &format!("fetch:http://127.0.0.1:{port}/"))?;
+    let message = loopback_denial(&format!("http://127.0.0.1:{port}/"))?;
 
-    assert_eq!(waiting.join().map_err(|_| "watcher panicked")?,
-               Err(ErrorKind::WouldBlock),
-               "the redirect reached an undeclared host");
+    assert!(message.contains("not declared"), "{message}");
+    assert_untouched(&listener);
     server.join().map_err(|_| "server panicked")??;
     Ok(())
 }
 
 #[test]
 fn declared_host_is_reachable() -> TestResult {
-    let (port, server) = serve_once(
-        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_owned(),
-    )?;
-    let mut host = PluginHost::new()?;
-    load_fixture(&mut host, "fixture", &["127.0.0.1"])?;
+    let (port, server) = serve_once(ok_response())?;
 
-    host.fetch_metadata("fixture", &format!("fetch:http://127.0.0.1:{port}/"))?;
+    fixture_fetch(&["127.0.0.1"], &format!("http://127.0.0.1:{port}/"))??;
 
     server.join().map_err(|_| "server panicked")??;
+    Ok(())
+}
+
+#[test]
+fn plaintext_url_is_rejected() -> TestResult {
+    let message = loopback_denial("http://declared.invalid/")?;
+
+    assert!(message.contains("is not https"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn redirect_to_plaintext_is_not_followed() -> TestResult {
+    let (port, server) = serve_once(redirect_to("http://declared.invalid/"))?;
+
+    let message = loopback_denial(&format!("http://127.0.0.1:{port}/"))?;
+
+    assert!(message.contains("is not https"), "{message}");
+    server.join().map_err(|_| "server panicked")??;
+    Ok(())
+}
+
+#[test]
+fn max_redirects_are_followed() -> TestResult {
+    let mut responses = vec![redirect_to("/next"); MAX_REDIRECTS];
+    responses.push(ok_response());
+    let (port, server) = serve(responses)?;
+
+    fixture_fetch(&["127.0.0.1"], &format!("http://127.0.0.1:{port}/"))??;
+
+    server.join().map_err(|_| "server panicked")??;
+    Ok(())
+}
+
+#[test]
+fn one_redirect_too_many_fails() -> TestResult {
+    let (port, server) = serve(vec![redirect_to("/next"); MAX_REDIRECTS + 1])?;
+
+    let message = loopback_denial(&format!("http://127.0.0.1:{port}/"))?;
+
+    assert!(message.contains("too many redirects"), "{message}");
+    server.join().map_err(|_| "server panicked")??;
+    Ok(())
+}
+
+#[test]
+fn oversized_response_is_rejected() -> TestResult {
+    let declared = format!("Content-Length: {}\r\n", MAX_RESPONSE_BYTES + 1);
+    // Without a length the cap has to trip while streaming.
+    let streamed = "x".repeat(MAX_RESPONSE_BYTES + 1);
+    for (header, body) in [(declared.as_str(), ""), ("", streamed.as_str())] {
+        // The host hangs up early, so the server's write may fail.
+        let (port, _server) =
+            serve_once(format!("HTTP/1.1 200 OK\r\n{header}Connection: close\r\n\r\n{body}"))?;
+
+        let message = loopback_denial(&format!("http://127.0.0.1:{port}/"))?;
+
+        assert!(message.contains("exceeds"), "{message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn stalled_response_times_out() -> TestResult {
+    // Accepted by the kernel backlog, never answered.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let url = format!("http://{}/", listener.local_addr()?);
+    let hosts = vec!["127.0.0.1".to_owned()];
+    let client = scoped_client(hosts.clone(), Duration::from_millis(200))?;
+    let mut state = HostState::new(hosts, client);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all()
+                                                               .build()?;
+
+    let outcome = runtime.block_on(state.fetch(url));
+
+    let message = outcome.err().ok_or("the stalled fetch succeeded")?.message;
+    assert!(message.contains("timed out"), "{message}");
     Ok(())
 }
 

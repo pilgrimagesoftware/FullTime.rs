@@ -72,6 +72,16 @@ pub enum PluginHostError {
         source:    anyhow::Error,
     },
 
+    /// The HTTP client behind the plugin's `host.fetch` could not be built.
+    #[error("failed to build the HTTP client for plugin {plugin_id:?}: {source}")]
+    HttpClient {
+        /// The plugin's manifest-declared `id`.
+        plugin_id: String,
+        /// Underlying client builder error.
+        #[source]
+        source:    reqwest::Error,
+    },
+
     /// No plugin with this ID is currently loaded.
     #[error("plugin {plugin_id:?} is not loaded")]
     NotLoaded {

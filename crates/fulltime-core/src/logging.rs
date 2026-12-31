@@ -165,9 +165,8 @@ fn runtime_or_builtin(env_var: &str, builtin: Option<&str>) -> Option<String> {
 fn init_sentry_with(dsn: String, environment: String, release: String)
                     -> (Option<sentry::ClientInitGuard>, SentryStatus) {
     let guard = sentry::init((dsn,
-                              sentry::ClientOptions { environment: Some(environment.into()),
-                                                      release: Some(release.into()),
-                                                      ..Default::default() }));
+                              sentry::ClientOptions::new().environment(environment)
+                                                          .release(release)));
 
     if guard.is_enabled() {
         (Some(guard), SentryStatus::Active)
@@ -184,12 +183,24 @@ fn init_sentry_with(dsn: String, environment: String, release: String)
 /// Returns `None` when `active` is `false`, or unconditionally when the
 /// `sentry` feature is not compiled in.
 #[cfg(feature = "sentry")]
-fn sentry_layer<S>(active: bool) -> Option<sentry_tracing::SentryLayer<S>>
+fn sentry_layer<S>(active: bool) -> Option<impl tracing_subscriber::Layer<S>>
     where S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a> {
-    active.then(sentry_tracing::layer)
+    use sentry_tracing::{BreadcrumbLayer, ErrorLayer, SpanLayer};
+    use tracing_subscriber::Layer as _;
+    use tracing_subscriber::filter::{LevelFilter, filter_fn};
+
+    // These layers don't filter by level themselves.
+    active.then(|| {
+              let breadcrumbs = filter_fn(|meta| {
+                  matches!(*meta.level(), tracing::Level::WARN | tracing::Level::INFO)
+              });
+              SpanLayer::new().with_filter(LevelFilter::INFO)
+                              .and_then(BreadcrumbLayer::new().with_filter(breadcrumbs))
+                              .and_then(ErrorLayer::new().with_filter(LevelFilter::ERROR))
+          })
 }
 
-/// No-op stand-in for [`sentry_tracing::SentryLayer`] used when the `sentry`
+/// No-op stand-in for the Sentry layers, used when the `sentry`
 /// feature is not compiled in. Generic over `S` (like the real layer) so
 /// type inference at each `.with(sentry_layer(...))` call site resolves the
 /// same way regardless of which feature is active.

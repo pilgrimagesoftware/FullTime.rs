@@ -10,11 +10,14 @@
 //! - `"undeclared-host"` calls the host `fetch` capability against a hostname
 //!   this plugin's manifest does *not* declare, to exercise the host's
 //!   network-capability scoping.
+//! - `"fetch:<url>"`, `"read-file:<path>"` and `"write-file:<path>"` make
+//!   `fetch_metadata` attempt that access, so the host's sandbox tests can
+//!   choose the target.
 //! - Anything else returns the fixed [`Competition`] below.
 
 use fulltime_plugin_api::{
-    Competition, Fixture, FixtureStatus, ProviderError, Standings, StandingsGroup, StandingsRow,
-    Team,
+    Competition, Fixture, FixtureStatus, ProviderError, SchemaMappingFailure, Standings,
+    StandingsGroup, StandingsRow, Team,
 };
 
 fn fixture_team() -> Team {
@@ -60,6 +63,23 @@ const PANIC_TRIGGER: &str = "panic";
 /// Triggers a `host.fetch` call against a hostname this plugin's manifest
 /// does not declare, used to exercise network-capability scoping.
 const UNDECLARED_HOST_TRIGGER: &str = "undeclared-host";
+/// Prefixes a URL to fetch through `host.fetch`.
+const FETCH_PREFIX: &str = "fetch:";
+/// Prefixes a host path to read directly, bypassing the host.
+const READ_FILE_PREFIX: &str = "read-file:";
+/// Prefixes a host path to write directly, bypassing the host.
+const WRITE_FILE_PREFIX: &str = "write-file:";
+
+/// Wraps a sandbox probe's I/O outcome; success returns what was read.
+fn probe(outcome: std::io::Result<String>) -> Result<Competition, ProviderError> {
+    match outcome {
+        Ok(name) => Ok(Competition { name,
+                                     ..fixture_competition() }),
+        Err(err) => {
+            Err(ProviderError::SchemaMappingFailure(SchemaMappingFailure { message: err.to_string(), }))
+        }
+    }
+}
 
 struct FixturePlugin;
 
@@ -97,6 +117,16 @@ impl fulltime_plugin_api::Guest for FixturePlugin {
             return fulltime_plugin_api::host_fetch("https://not-declared.invalid/ping")
                 .map(|_| fixture_competition())
                 .map_err(ProviderError::NetworkFailure);
+        }
+        if let Some(url) = competition_id.strip_prefix(FETCH_PREFIX) {
+            return fulltime_plugin_api::host_fetch(url).map(|_| fixture_competition())
+                                                       .map_err(ProviderError::NetworkFailure);
+        }
+        if let Some(path) = competition_id.strip_prefix(READ_FILE_PREFIX) {
+            return probe(std::fs::read_to_string(path));
+        }
+        if let Some(path) = competition_id.strip_prefix(WRITE_FILE_PREFIX) {
+            return probe(std::fs::write(path, "written by plugin").map(|()| String::new()));
         }
         Ok(fixture_competition())
     }

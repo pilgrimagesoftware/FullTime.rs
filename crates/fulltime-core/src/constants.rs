@@ -16,3 +16,7 @@ pub const SENTRY_ENVIRONMENT_ENV: &str = "FULLTIME_SENTRY_ENVIRONMENT";
 pub const SENTRY_RELEASE_ENV: &str = "FULLTIME_SENTRY_RELEASE";
 #[cfg_attr(not(feature = "sentry"), allow(dead_code))]
 pub const SENTRY_DEFAULT_ENVIRONMENT: &str = "production";
+
+/// Redirect hops a plugin's `host.fetch` follows before failing.
+#[cfg_attr(not(feature = "plugin-host"), allow(dead_code))]
+pub const MAX_REDIRECTS: usize = 10;

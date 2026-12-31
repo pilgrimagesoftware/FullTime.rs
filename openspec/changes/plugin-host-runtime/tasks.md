@@ -62,8 +62,8 @@
 
 ## 6. Verification
 
-- [ ] 6.1 Benchmark plugin-path data fetch latency against an in-process baseline call
-- [ ] 6.2 Test sandbox enforcement: confirm a plugin cannot access the filesystem or call
+- [x] 6.1 Benchmark plugin-path data fetch latency against an in-process baseline call
+- [x] 6.2 Test sandbox enforcement: confirm a plugin cannot access the filesystem or call
   an undeclared network host
-- [ ] 6.3 Test fault isolation: confirm a deliberately panicking plugin does not crash the
+- [x] 6.3 Test fault isolation: confirm a deliberately panicking plugin does not crash the
   host or other loaded plugins

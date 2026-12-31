@@ -13,10 +13,12 @@
 //! plugin any real capability. `host.fetch` is the only capability a plugin
 //! actually has.
 
+use reqwest::redirect::Policy;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::fulltime::plugin_api::host::{Host, NetworkFailure};
+use crate::constants::MAX_REDIRECTS;
 
 /// Per-instantiation state for a single plugin call: the hosts that plugin's
 /// manifest declared, the client used to reach them, and the (deliberately
@@ -33,12 +35,33 @@ pub(super) struct HostState {
 }
 
 impl HostState {
-    pub(super) fn new(allowed_hosts: Vec<String>) -> Self {
-        Self { allowed_hosts,
-               client: reqwest::Client::new(),
-               wasi_ctx: WasiCtxBuilder::new().build(),
-               wasi_table: ResourceTable::new() }
+    pub(super) fn new(allowed_hosts: Vec<String>) -> reqwest::Result<Self> {
+        let client = scoped_client(allowed_hosts.clone())?;
+        Ok(Self { allowed_hosts,
+                  client,
+                  wasi_ctx: WasiCtxBuilder::new().build(),
+                  wasi_table: ResourceTable::new() })
     }
+}
+
+/// A client that applies the manifest's host list to every redirect hop, not
+/// only the URL the plugin asked for.
+fn scoped_client(allowed_hosts: Vec<String>) -> reqwest::Result<reqwest::Client> {
+    let policy = Policy::custom(move |attempt| {
+        let declared = attempt.url()
+                              .host_str()
+                              .is_some_and(|host| allowed_hosts.iter().any(|a| a == host));
+        if !declared {
+            attempt.error("redirect to a host not declared in network_hosts")
+        }
+        else if attempt.previous().len() >= MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        }
+        else {
+            attempt.follow()
+        }
+    });
+    reqwest::Client::builder().redirect(policy).build()
 }
 
 impl WasiView for HostState {

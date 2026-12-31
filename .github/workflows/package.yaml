@@ -77,11 +77,19 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           show-progress: true
+          # The packaging hook builds the plugins/bundesliga submodule.
+          submodules: recursive
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target }},wasm32-wasip2
+
+      # rust-toolchain.toml overrides `stable`, so add the target from the
+      # plugin's directory to reach the toolchain that builds it.
+      - name: Add plugin target
+        working-directory: plugins/bundesliga
+        run: rustup target add wasm32-wasip2
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
@@ -177,14 +185,15 @@ jobs:
           name: ${{ inputs.tag }}
           body: ${{ inputs.release_notes }}
           prerelease: ${{ inputs.prerelease }}
-          allowUpdates: ${{ inputs.prerelease }}
+          allowUpdates: true
+          # Keep the git-cliff notes and title that rust-release.yaml wrote.
+          omitBodyDuringUpdate: ${{ inputs.release_notes == '' && !inputs.prerelease }}
+          omitNameDuringUpdate: ${{ !inputs.prerelease }}
           removeArtifacts: ${{ inputs.prerelease }}
           replacesArtifacts: true
           artifacts: dist/*
           commit: ${{ inputs.ref || github.sha }}
-          # Only fall back to GitHub's auto-generated notes when the caller
-          # didn't supply its own (release.yaml passes Conventional-Commits
-          # notes from semantic-release; nightly.yaml passes none).
+          # Only applies when this step creates the release without notes.
           generateReleaseNotes: ${{ inputs.release_notes == '' && !inputs.prerelease }}
 
   sentry-release:

@@ -77,11 +77,19 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           show-progress: true
+          # The packaging hook builds the plugins/bundesliga submodule.
+          submodules: recursive
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }},wasm32-wasip2
+
+      # rust-toolchain.toml overrides `stable`, so add the target from the
+      # plugin's directory to reach the toolchain that builds it.
+      - name: Add plugin target
+        working-directory: plugins/bundesliga
+        run: rustup target add wasm32-wasip2
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2

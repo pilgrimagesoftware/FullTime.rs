@@ -25,6 +25,8 @@ mod host_impl;
 pub mod registry;
 #[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod verification_tests;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -298,7 +300,11 @@ impl PluginHost {
                          .ok_or_else(|| PluginHostError::NotLoaded { plugin_id:
                                                                          plugin_id.to_owned(), })?;
 
-        let host_state = HostState::new(plugin.manifest.network_hosts.clone());
+        let host_state =
+            HostState::new(plugin.manifest.network_hosts.clone()).map_err(|source| {
+                PluginHostError::Call { plugin_id: plugin_id.to_owned(),
+                                        source:    source.into(), }
+            })?;
         let store = Store::new(&self.engine, host_state);
         Ok((store, plugin.component.clone(), self.linker.clone()))
     }

@@ -16,6 +16,9 @@ It computes the next version, updates `Cargo.toml`, `Cargo.lock` and `CHANGELOG.
 Review the version and changelog, then merge the PR.
 **Tag Release** tags `master` as `v<version>`. Other pushes to `master` are not tagged.
 
+**Hotfixes:** merging a `hotfix/*` PR into `master` doesn't trigger **Tag Release**, which only tags `release/*` merges.
+Push the `vX.Y.Z` tag yourself to start **Release**.
+
 ## 3. Release and package
 
 The tag starts **Release**, which:

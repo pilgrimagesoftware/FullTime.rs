@@ -15,11 +15,9 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 dirs = { workspace = true }
-reqwest = { workspace = true }
 rust-i18n = { workspace = true }
 chrono = { workspace = true }
 sys-locale = { workspace = true }
-open = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = "1"

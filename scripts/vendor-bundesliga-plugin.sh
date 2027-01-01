@@ -9,7 +9,7 @@ set -euo pipefail
 # Debug builds of fulltime-core read assets/plugins/ from disk at runtime, so
 # no rebuild is needed after running this for local dev. Release/packaged
 # builds embed the files at compile time, so this must run before packaging
-# (see crates/fulltime-core/Cargo.toml's before-packaging-command).
+# (`make package` and .github/workflows/package.yaml run it first).
 #
 # Usage: scripts/vendor-bundesliga-plugin.sh [--release]
 

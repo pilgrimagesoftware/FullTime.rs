@@ -1,0 +1,24 @@
+[package]
+name = "fulltime-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui-kit.workspace = true
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+dirs = { workspace = true }
+rust-i18n = { workspace = true }
+chrono = { workspace = true }
+sys-locale = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = "1"
+gpui-kit = { workspace = true, features = ["test-support"] }

@@ -1,0 +1,47 @@
+_version: 1
+sidebar:
+  app_name: Full Time
+menu:
+  app_about: About Full Time
+  app_services: Services
+  app_hide: Hide Full Time
+  app_hide_others: Hide Others
+  app_show_all: Show All
+  app_quit: Quit Full Time
+  app_title: Full Time
+  window_title: Window
+  window_minimize: Minimize
+  window_zoom: Zoom
+  help_title: Help
+status_bar:
+  disclaimer: Prototype data is illustrative, not live sports data.
+  plugins_tooltip: Plugins
+  activity_tooltip: Activity
+  alerts_tooltip: Alerts
+activity_panel:
+  empty: No activity yet.
+  status_in_progress: In progress
+  status_complete: Complete
+alert_history_panel:
+  empty: No alerts yet.
+screen:
+  standings: Standings
+  match: Match
+  history: History
+  player: Player
+  team: Team
+  plugins: Plugins
+plugins:
+  unavailable: Plugin host is not available in this build.
+  none_installed: No plugins installed.
+  close_tooltip: Close
+league_selector:
+  unavailable: Plugin host is not available in this build.
+  none_loaded: No leagues loaded - enable a plugin to see standings.
+  select_league: Select league
+  select_competition: Select competition
+  search: Search...
+match_tab:
+  summary: Summary
+  lineups: Lineups
+  stats: Stats

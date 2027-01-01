@@ -1,0 +1,53 @@
+[workspace]
+default-members = ["crates/fulltime-core", "crates/fulltime-ui"]
+members = [
+    "crates/fulltime-core",
+    "crates/fulltime-ui",
+    # Not a default member: only built explicitly, for wasm32-wasip2, by
+    # fulltime-core's plugin host tests (see openspec/changes/plugin-host-runtime).
+    "crates/fulltime-plugin-fixture",
+]
+# The Bundesliga reference plugin is a separate, independently-versioned
+# crate (its own Cargo.lock/toolchain) vendored here as a git submodule only
+# so its source is available to build to wasm32-wasip2 (see
+# scripts/vendor-bundesliga-plugin.sh) - not a member of this workspace.
+exclude = ["plugins/bundesliga"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+description = "FullTime desktop frontend in Rust"
+license = "MIT"
+rust-version = "1.100"
+
+[workspace.lints.rust]
+unsafe_code           = "deny"
+unused_qualifications = "deny"
+
+[workspace.lints.clippy]
+expect_used = "deny"
+unwrap_used = "deny"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+dirs = "6"
+thiserror = "2"
+tracing = "0.1"
+fulltime-ui = { path = "crates/fulltime-ui" }
+fulltime-core = { path = "crates/fulltime-core" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+gpui-kit = "1.2.0"
+const_format = "0.2"
+convert_case = "0.8.0"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2"
+rust-i18n = "4"
+chrono = "0.4"
+sys-locale = "0.3"
+open = "5"
+rust-embed = "8.11"
+sentry = { version = "0.49", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls"] }
+sentry-tracing = "0.49"

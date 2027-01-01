@@ -1,0 +1,46 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to (re-)run the release for, e.g. v0.1.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  # rust-release.yaml requests this even with crates.io publishing off.
+  id-token: write
+
+# No `concurrency: release` here: the called workflow holds that group, and
+# repeating it in the caller deadlocks the run.
+
+jobs:
+  release:
+    uses: pilgrimagesoftware/github-actions/.github/workflows/rust-release.yaml@81ec97e9cfea91553587c0fe3839d11b0e00050c # master
+    with:
+      tag: ${{ inputs.tag }}
+      publish-to-crates-io: false
+      # plugin-host tests need wasm32-wasip2, which this runner lacks.
+      test-args: "--features fulltime-core/sentry"
+      linux-packages: >-
+        libsecret-1-dev libasound2-dev libfontconfig-dev libgit2-dev libglib2.0-dev
+        libssl-dev libva-dev libvulkan1 libwayland-dev libx11-xcb-dev
+        libxkbcommon-x11-dev libzstd-dev
+      merge-back-branch: develop
+    secrets:
+      PSW_CI_APP_ID: ${{ secrets.PSW_CI_APP_ID }}
+      PSW_CI_PRIVATE_KEY: ${{ secrets.PSW_CI_PRIVATE_KEY }}
+
+  package:
+    needs: release
+    uses: ./.github/workflows/package.yaml
+    with:
+      tag: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+      ref: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+      prerelease: false
+    secrets: inherit

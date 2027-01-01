@@ -30,7 +30,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   SENTRY_ORG: pilgrimage-software
-  SENTRY_PROJECT: dtrpg
+  SENTRY_PROJECT: full-time
 
 permissions:
   contents: write

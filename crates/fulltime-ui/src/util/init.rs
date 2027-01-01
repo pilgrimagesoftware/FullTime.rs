@@ -3,11 +3,16 @@ use gpui_kit::App;
 use crate::data::theme::FullTimeTheme;
 use crate::i18n;
 
-/// Sora and Manrope, vendored as their upstream variable-font files — see
-/// `openspec/changes/embed-claude-design-fonts/design.md` for why no static
-/// per-weight files are used.
-const SORA_VARIABLE: &[u8] = include_bytes!("../../assets/fonts/sora/Sora-Variable.ttf");
-const MANROPE_VARIABLE: &[u8] = include_bytes!("../../assets/fonts/manrope/Manrope-Variable.ttf");
+/// Sora (upstream variable font) and Zilla Slab (upstream static faces; it
+/// has no variable font) — see
+/// `openspec/changes/use-zilla-slab-body-font/design.md`.
+const EMBEDDED_FONTS: [&[u8]; 7] = [include_bytes!("../../assets/fonts/sora/Sora-Variable.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-Regular.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-Medium.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-SemiBold.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-Bold.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-Italic.ttf"),
+                                    include_bytes!("../../assets/fonts/zilla-slab/ZillaSlab-BoldItalic.ttf")];
 
 /// Detects the system locale and activates it, then registers GPUI app-level
 /// globals.
@@ -20,7 +25,7 @@ const MANROPE_VARIABLE: &[u8] = include_bytes!("../../assets/fonts/manrope/Manro
 ///
 /// # Panics
 ///
-/// Panics if the embedded Sora/Manrope font bytes fail to register with
+/// Panics if the embedded Sora/Zilla Slab font bytes fail to register with
 /// GPUI's text system. This is a fatal startup error rather than a silent
 /// fallback to a mismatched system font, since that fallback is the exact
 /// bug this embedding fixes.
@@ -28,7 +33,19 @@ const MANROPE_VARIABLE: &[u8] = include_bytes!("../../assets/fonts/manrope/Manro
 pub fn init_globals(cx: &mut App) {
     i18n::init();
     cx.text_system()
-      .add_fonts(vec![SORA_VARIABLE.into(), MANROPE_VARIABLE.into()])
-      .expect("failed to register embedded Sora/Manrope fonts");
+      .add_fonts(EMBEDDED_FONTS.map(Into::into).to_vec())
+      .expect("failed to register embedded Sora/Zilla Slab fonts");
     cx.set_global(FullTimeTheme::default_theme());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::EMBEDDED_FONTS;
+
+    #[test]
+    fn embedded_fonts_are_truetype() {
+        for font in EMBEDDED_FONTS {
+            assert!(font.starts_with(&[0, 1, 0, 0]));
+        }
+    }
 }

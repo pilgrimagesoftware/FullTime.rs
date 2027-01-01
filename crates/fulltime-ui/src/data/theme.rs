@@ -9,7 +9,7 @@
 
 use gpui_kit::{Hsla, Pixels, SharedString, hsla, px};
 
-const DEFAULT_BODY_FONT: &str = "Manrope";
+const DEFAULT_BODY_FONT: &str = "Zilla Slab";
 const DEFAULT_HEADING_FONT: &str = "Sora";
 const DEFAULT_UI_TEXT_SIZE: f32 = 14.0;
 
@@ -83,7 +83,7 @@ impl ThemeKey {
 /// Font-family and size selections for a [`FullTimeTheme`].
 ///
 /// Style A only (per `openspec/changes/ui-skeleton/proposal.md`): heading
-/// font `Sora`, body font `Manrope`. There is no Style B variant or runtime
+/// font `Sora`, body font `Zilla Slab`. There is no Style B variant or runtime
 /// style toggle.
 #[derive(Debug, Clone)]
 pub struct FontSelections {
@@ -398,4 +398,16 @@ fn pitch_night_colors() -> ColorTokens {
                   success:        hex(0x4A, 0xDE, 0x80),
                   warning:        hex(0xFB, 0xBF, 0x24),
                   info:           hex(0x38, 0xBD, 0xF8), }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FontSelections;
+
+    #[test]
+    fn default_fonts_are_sora_and_zilla_slab() {
+        let fonts = FontSelections::default();
+        assert_eq!(fonts.heading_font.as_ref(), "Sora");
+        assert_eq!(fonts.body_font.as_ref(), "Zilla Slab");
+    }
 }

@@ -62,6 +62,7 @@ pub(super) fn scoped_client(allowed_hosts: Vec<String>, request_timeout: Duratio
         }
     });
     reqwest::Client::builder().redirect(policy)
+                              .referer(false)
                               .connect_timeout(CONNECT_TIMEOUT)
                               .timeout(request_timeout)
                               .build()

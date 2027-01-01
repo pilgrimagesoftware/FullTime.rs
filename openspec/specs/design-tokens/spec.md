@@ -39,11 +39,11 @@ The system SHALL provide three form-indicator colors - win (green), draw (neutra
 - **THEN** each of the three colors keeps the same hue identity (green/gray/red) in both themes
 
 ### Requirement: Style A typography tokens
-The system SHALL provide Style A typography tokens: heading font family (`Sora`), body font family (`Manrope`), and a type scale covering brand text, hero title, section title, score display, and body text sizes, matching the mockup's Style A values.
+The system SHALL provide Style A typography tokens: heading font family (`Sora`), body font family (`Zilla Slab`), and a type scale covering brand text, hero title, section title, score display, and body text sizes, matching the mockup's Style A scale.
 
 #### Scenario: Font selections resolve to Style A families
 - **WHEN** `FontSelections` is constructed
-- **THEN** the heading font family is `Sora` and the body font family is `Manrope`
+- **THEN** the heading font family is `Sora` and the body font family is `Zilla Slab`
 
 #### Scenario: Type scale covers all named sizes
 - **WHEN** the type scale is queried for brand, hero-title, section-title, score, and body sizes
@@ -64,11 +64,11 @@ The system SHALL NOT expose a Style B token set or a runtime style-variant switc
 - **THEN** there is no enum, field, or function that selects between "Style A" and "Style B"
 
 ### Requirement: Embedded font assets
-The system SHALL embed the Sora and Manrope font files as compiled-in binary assets and register them with GPUI's text system during app startup, before any window is created, so the `heading_font` (`Sora`) and `body_font` (`Manrope`) tokens in `FontSelections` render using the vendored fonts rather than depending on fonts installed on the host OS.
+The system SHALL embed the Sora and Zilla Slab font files as compiled-in binary assets and register them with GPUI's text system during app startup, before any window is created, so the `heading_font` (`Sora`) and `body_font` (`Zilla Slab`) tokens in `FontSelections` render using the vendored fonts rather than depending on fonts installed on the host OS.
 
 #### Scenario: Fonts render without OS-level installation
-- **WHEN** the app starts on a machine with no Sora or Manrope fonts installed at the OS level
-- **THEN** text rendered with the `heading_font` or `body_font` family uses the app's embedded Sora/Manrope glyphs, not a substituted system font
+- **WHEN** the app starts on a machine with no Sora or Zilla Slab fonts installed at the OS level
+- **THEN** text rendered with the `heading_font` or `body_font` family uses the app's embedded Sora/Zilla Slab glyphs, not a substituted system font
 
 #### Scenario: Font registration happens before first render
 - **WHEN** the app's startup sequence runs

@@ -131,33 +131,36 @@ fn name_resolving_to_loopback_is_rejected() -> TestResult {
 }
 
 /// Runs a probe that must exceed a limit, then checks the host still works.
-fn limit_failure(probe: &str, timeout: Duration) -> Result<String, Box<dyn Error>> {
+/// The duration covers only the probe call, not building or loading the
+/// fixture.
+fn limit_failure(probe: &str, timeout: Duration) -> Result<(String, Duration), Box<dyn Error>> {
     let mut host = PluginHost::new()?.with_call_timeout(timeout);
     load_fixture(&mut host, "fixture", &[])?;
 
-    let message = match host.fetch_metadata("fixture", probe) {
+    let start = Instant::now();
+    let outcome = host.fetch_metadata("fixture", probe);
+    let elapsed = start.elapsed();
+    let message = match outcome {
         Err(PluginHostError::Call { source, .. }) => format!("{source:#}"),
         other => return Err(format!("{probe} was not stopped: {other:?}").into()),
     };
 
     host.fetch_metadata("fixture", "any")?;
-    Ok(message)
+    Ok((message, elapsed))
 }
 
 #[test]
 fn infinite_loop_is_interrupted() -> TestResult {
-    let start = Instant::now();
-
-    let message = limit_failure("infinite-loop", Duration::from_millis(500))?;
+    let (message, elapsed) = limit_failure("infinite-loop", Duration::from_millis(500))?;
 
     assert!(message.contains("interrupt"), "{message}");
-    assert!(start.elapsed() < Duration::from_secs(30));
+    assert!(elapsed < Duration::from_secs(30), "{elapsed:?}");
     Ok(())
 }
 
 #[test]
 fn plugin_blocked_in_a_host_call_times_out() -> TestResult {
-    let message = limit_failure("sleep-forever", Duration::from_millis(500))?;
+    let (message, _) = limit_failure("sleep-forever", Duration::from_millis(500))?;
 
     assert!(message.contains("elapsed"), "{message}");
     Ok(())
@@ -165,7 +168,7 @@ fn plugin_blocked_in_a_host_call_times_out() -> TestResult {
 
 #[test]
 fn memory_cap_stops_a_hungry_plugin() -> TestResult {
-    let message = limit_failure("oom-alloc", Duration::from_secs(30))?;
+    let (message, _) = limit_failure("oom-alloc", Duration::from_secs(30))?;
 
     assert!(message.contains("unreachable"), "{message}");
     Ok(())

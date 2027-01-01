@@ -208,7 +208,9 @@ jobs:
           removeArtifacts: ${{ inputs.prerelease }}
           replacesArtifacts: true
           artifacts: dist/*
-          commit: ${{ inputs.ref || github.sha }}
+          # Only moving prerelease tags (nightly) set target_commitish; for an existing
+          # semver tag, ref is the tag name and GitHub rejects that with HTTP 422.
+          commit: ${{ inputs.prerelease && (inputs.ref || github.sha) || '' }}
           # Only applies when this step creates the release without notes.
           generateReleaseNotes: ${{ inputs.release_notes == '' && !inputs.prerelease }}
 

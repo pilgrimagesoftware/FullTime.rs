@@ -33,6 +33,7 @@ pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen,
     let plugins_button =
         Button::new("status-bar-plugins").ghost()
                                          .compact()
+                                         .xsmall()
                                          .selected(active_screen == AppScreen::Plugins)
                                          .icon(Icon::default().path("icons/plug.svg"))
                                          .tooltip(t!("status_bar.plugins_tooltip").to_string())
@@ -55,13 +56,10 @@ pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen,
                                .child(render_activity_button(colors, in_progress_count > 0))
                                .child(render_alerts_button(colors, has_unread));
 
-    div().h(px(26.0))
-         .flex_none()
-         .border_t_1()
-         .border_color(colors.border)
-         .bg(colors.surface_alt)
-         .px(px(12.0))
-         .child(StatusBar::new().left(disclaimer).right(utility_buttons))
+    StatusBar::new().flex_none()
+                    .px(px(12.0))
+                    .left(disclaimer)
+                    .right(utility_buttons)
 }
 
 /// The activity button: a ghost/compact `Button` wrapping a
@@ -75,6 +73,7 @@ fn render_activity_button(colors: &ColorTokens, is_in_progress: bool) -> impl In
         .anchor(Anchor::BottomRight)
         .trigger(Button::new("status-bar-activity").ghost()
                                                     .compact()
+                                                    .xsmall()
                                                     .tooltip(t!("status_bar.activity_tooltip").to_string())
                                                     .child(ProgressCircle::new("status-bar-activity-progress").with_size(Size::XSmall)
                                                                                                                .value(0.0)
@@ -97,6 +96,7 @@ fn render_alerts_button(colors: &ColorTokens, has_unread: bool) -> impl IntoElem
     let trigger =
         Button::new("status-bar-alerts").ghost()
                                         .compact()
+                                        .xsmall()
                                         .icon(Icon::default().path("icons/bell.svg"))
                                         .tooltip(t!("status_bar.alerts_tooltip").to_string());
 

@@ -12,4 +12,4 @@
 
 - [x] 3.1 Clippy, tests and nightly fmt pass
 - [x] 3.2 Update `AGENTS.md`, `CLAUDE.md` and `README.md`
-- [ ] 3.3 Manual UI pass (app launched, each view checked)
+- [x] 3.3 Manual UI pass (app launched, each view checked)

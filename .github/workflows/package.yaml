@@ -85,11 +85,14 @@ jobs:
         with:
           targets: ${{ matrix.target }},wasm32-wasip2
 
-      # rust-toolchain.toml overrides `stable`, so add the target from the
-      # plugin's directory to reach the toolchain that builds it.
+      # rust-toolchain.toml overrides `stable`, and cargo-packager's build hook
+      # inherits the root's RUSTUP_TOOLCHAIN, so add the target to both the
+      # workspace and plugin toolchains.
       - name: Add plugin target
-        working-directory: plugins/bundesliga
-        run: rustup target add wasm32-wasip2
+        shell: bash
+        run: |
+          rustup target add wasm32-wasip2
+          (cd plugins/bundesliga && rustup target add wasm32-wasip2)
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -143,6 +146,8 @@ jobs:
           # This is unaffected by the working-directory change above - cargo
           # resolves the shared workspace target dir regardless of cwd.
           CARGO_BUILD_TARGET: ${{ matrix.target }}
+        # PowerShell (the Windows default) can't parse `\` continuations.
+        shell: bash
         run: |
           cargo packager \
             --release \

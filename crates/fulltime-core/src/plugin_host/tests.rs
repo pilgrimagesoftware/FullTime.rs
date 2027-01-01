@@ -9,12 +9,7 @@ use std::path::PathBuf;
 /// itself was built against.
 #[test]
 fn vendored_wit_matches_fulltime_plugin_api() -> Result<(), Box<dyn std::error::Error>> {
-    // `fulltime-plugin-api` is an optional dependency gated by the
-    // `plugin-host` feature, so it's absent from `cargo metadata`'s
-    // resolved package graph unless all features are requested.
-    let metadata =
-        cargo_metadata::MetadataCommand::new().features(cargo_metadata::CargoOpt::AllFeatures)
-                                              .exec()?;
+    let metadata = cargo_metadata::MetadataCommand::new().exec()?;
 
     let package = metadata.packages
                           .iter()

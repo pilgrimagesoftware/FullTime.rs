@@ -69,18 +69,13 @@ jobs:
       - name: Build
         run: cargo build
 
-      # rust-toolchain.toml overrides the toolchain above, so add the target to
-      # whichever one cargo resolves here.
-      - name: Add plugin target
-        run: rustup target add wasm32-wasip2
-
       - name: Vendor Bundesliga plugin
         run: |
           (cd plugins/bundesliga && rustup target add wasm32-wasip2)
           ./scripts/vendor-bundesliga-plugin.sh
 
       - name: Test plugin host
-        run: cargo test -p fulltime-core --features plugin-host
+        run: cargo test -p fulltime-core
 
       - name: Test UI
         run: cargo test -p fulltime-ui

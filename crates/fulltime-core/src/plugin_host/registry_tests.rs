@@ -57,7 +57,7 @@ fn discover_bundled_finds_and_loads_the_real_bundesliga_plugin(
 /// full discovery -> load -> call path, against the live
 /// `api.openligadb.de` API. Ignored by default (live network call, not
 /// suitable for routine `cargo test` runs); run explicitly with
-/// `cargo test --features plugin-host -- --ignored`.
+/// `cargo test -p fulltime-core -- --ignored`.
 #[test]
 #[ignore = "makes a live request to api.openligadb.de"]
 fn discover_and_call_bundled_bundesliga_plugin_live() -> Result<(), Box<dyn std::error::Error>> {

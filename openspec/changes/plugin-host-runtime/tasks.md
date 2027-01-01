@@ -55,10 +55,9 @@
   2026/2027 Bundesliga table with real club names. Known minor issue: the grid's
   uniform-width columns truncate some longer real club names (not present in gpui's
   `grid_cols` API without a custom template) - not fixed in this pass.
-- [ ] 5.3 Remove the feature flag once the Bundesliga plugin path is validated in place of
-  any direct SDK dependency. Not yet: only the Standings screen is cut over, and the
-  feature flag still usefully gates the whole plugin-host runtime while Match/History/
-  Team remain mockup-only.
+- [x] 5.3 Remove the feature flag once the Bundesliga plugin path is validated in place of
+  any direct SDK dependency. Done after `cutover-match-history-team-plugin` moved the
+  Match/History/Team screens to plugin data.
 
 ## 6. Verification
 

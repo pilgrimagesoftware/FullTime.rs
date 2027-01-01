@@ -52,10 +52,9 @@ vendor-plugin:
 # No --workspace: fulltime-plugin-fixture only builds for wasm32-wasip2.
 lint:
 	$(CARGO) clippy --all-targets -- -D warnings
-	$(CARGO) clippy -p fulltime-core --features plugin-host --all-targets -- -D warnings
 
 test: vendor-plugin
-	$(CARGO) test -p fulltime-core --features plugin-host
+	$(CARGO) test -p fulltime-core
 	$(CARGO) test -p fulltime-ui
 
 build:

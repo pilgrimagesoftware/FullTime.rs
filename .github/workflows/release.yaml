@@ -25,8 +25,9 @@ jobs:
     with:
       tag: ${{ inputs.tag }}
       publish-to-crates-io: false
-      # plugin-host tests need wasm32-wasip2, which this runner lacks.
-      test-args: "--features fulltime-core/sentry"
+      # rust-release.yaml does not run scripts/vendor-bundesliga-plugin.sh before
+      # cargo test, so the bundled plugin is absent.
+      test-args: "--features fulltime-core/sentry -- --skip discover_bundled_finds_and_loads_the_real_bundesliga_plugin"
       linux-packages: >-
         libsecret-1-dev libasound2-dev libfontconfig-dev libgit2-dev libglib2.0-dev
         libssl-dev libva-dev libvulkan1 libwayland-dev libx11-xcb-dev

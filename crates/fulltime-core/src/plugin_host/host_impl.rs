@@ -14,15 +14,23 @@
 //! actually has.
 
 use std::error::Error;
+use std::net::IpAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::Url;
+use reqwest::dns::Resolve;
 use reqwest::redirect::Policy;
 use wasmtime::component::ResourceTable;
+use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::fulltime::plugin_api::host::{Host, NetworkFailure};
-use crate::constants::{CONNECT_TIMEOUT, MAX_REDIRECTS, MAX_RESPONSE_BYTES};
+use super::dns::{PublicDnsResolver, is_public_ip};
+use crate::constants::{
+    CONNECT_TIMEOUT, MAX_PLUGIN_MEMORY_BYTES, MAX_PLUGIN_RESOURCES, MAX_PLUGIN_TABLE_ELEMENTS,
+    MAX_REDIRECTS, MAX_RESPONSE_BYTES,
+};
 
 /// Per-instantiation state for a single plugin call: the hosts that plugin's
 /// manifest declared, the plugin's shared client, and the (deliberately
@@ -32,10 +40,12 @@ use crate::constants::{CONNECT_TIMEOUT, MAX_REDIRECTS, MAX_RESPONSE_BYTES};
 /// design decision in `openspec/changes/plugin-host-runtime/design.md`), so
 /// there is no state here that needs to survive across calls.
 pub(super) struct HostState {
-    allowed_hosts: Vec<String>,
-    client:        reqwest::Client,
-    wasi_ctx:      WasiCtx,
-    wasi_table:    ResourceTable,
+    allowed_hosts:     Vec<String>,
+    client:            reqwest::Client,
+    wasi_ctx:          WasiCtx,
+    wasi_table:        ResourceTable,
+    /// Memory, table, and instance caps for this call's store.
+    pub(super) limits: StoreLimits,
 }
 
 impl HostState {
@@ -43,7 +53,13 @@ impl HostState {
         Self { allowed_hosts,
                client,
                wasi_ctx: WasiCtxBuilder::new().build(),
-               wasi_table: ResourceTable::new() }
+               wasi_table: ResourceTable::new(),
+               limits: StoreLimitsBuilder::new().memory_size(MAX_PLUGIN_MEMORY_BYTES)
+                                                .table_elements(MAX_PLUGIN_TABLE_ELEMENTS)
+                                                .instances(MAX_PLUGIN_RESOURCES)
+                                                .memories(MAX_PLUGIN_RESOURCES)
+                                                .tables(MAX_PLUGIN_RESOURCES)
+                                                .build() }
     }
 }
 
@@ -51,6 +67,13 @@ impl HostState {
 /// [`check_url`] to every redirect hop, not only the URL the plugin asked for.
 pub(super) fn scoped_client(allowed_hosts: Vec<String>, request_timeout: Duration)
                             -> reqwest::Result<reqwest::Client> {
+    scoped_client_with_resolver(allowed_hosts, request_timeout, PublicDnsResolver::system())
+}
+
+/// [`scoped_client`] over a given resolver, whose answers are still filtered.
+pub(super) fn scoped_client_with_resolver(allowed_hosts: Vec<String>, request_timeout: Duration,
+                                          resolver: Arc<dyn Resolve>)
+                                          -> reqwest::Result<reqwest::Client> {
     let policy = Policy::custom(move |attempt| {
         // `previous` starts with the original URL, so it equals the hop number.
         if attempt.previous().len() > MAX_REDIRECTS {
@@ -61,14 +84,18 @@ pub(super) fn scoped_client(allowed_hosts: Vec<String>, request_timeout: Duratio
             Err(reason) => attempt.error(reason),
         }
     });
+    // A proxy would resolve names itself, bypassing the address filter.
     reqwest::Client::builder().redirect(policy)
+                              .no_proxy()
+                              .dns_resolver(Arc::new(PublicDnsResolver::new(resolver)))
                               .referer(false)
                               .connect_timeout(CONNECT_TIMEOUT)
                               .timeout(request_timeout)
                               .build()
 }
 
-/// Whether a plugin may request `url`: a declared host, over `https`.
+/// Whether a plugin may request `url`: a declared host, over `https`, and not a
+/// non-public IP literal (`reqwest` never resolves those).
 fn check_url(url: &Url, allowed_hosts: &[String]) -> Result<(), String> {
     let host = url.host_str()
                   .ok_or_else(|| format!("URL {url} has no host"))?;
@@ -79,6 +106,12 @@ fn check_url(url: &Url, allowed_hosts: &[String]) -> Result<(), String> {
     let test_loopback = cfg!(test) && url.scheme() == "http" && host == "127.0.0.1";
     if url.scheme() != "https" && !test_loopback {
         return Err(format!("URL {url} is not https"));
+    }
+    let literal = host.trim_start_matches('[')
+                      .trim_end_matches(']')
+                      .parse::<IpAddr>();
+    if !test_loopback && literal.is_ok_and(|ip| !is_public_ip(ip)) {
+        return Err(format!("URL {url} targets a non-public address"));
     }
     Ok(())
 }

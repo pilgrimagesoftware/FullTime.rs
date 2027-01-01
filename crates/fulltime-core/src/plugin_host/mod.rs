@@ -24,6 +24,8 @@ mod error;
 mod host_impl;
 pub mod registry;
 #[cfg(test)]
+mod registry_tests;
+#[cfg(test)]
 mod test_support;
 #[cfg(test)]
 mod verification_tests;

@@ -71,3 +71,6 @@ jobs:
 
       - name: Test plugin host
         run: cargo test -p fulltime-core --features plugin-host
+
+      - name: Test UI
+        run: cargo test -p fulltime-ui

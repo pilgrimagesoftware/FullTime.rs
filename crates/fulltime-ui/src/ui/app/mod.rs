@@ -72,7 +72,8 @@ fn open_main_window(cx: &mut App) {
                                                    appears_transparent:    true,
                                                    // Vertically centers the
                                                    // traffic lights within
-                                                   // `title_bar::render_title_bar`'s 44px-tall row.
+                                                   // `title_bar::render_title_bar`'s 44px-tall
+                                                   // row.
                                                    traffic_light_position: Some(point(px(12.0),
                                                                                       px(14.0))), }),
                         window_bounds: Some(WindowBounds::centered(None,

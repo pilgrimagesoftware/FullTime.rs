@@ -13,15 +13,19 @@
 //! plugin any real capability. `host.fetch` is the only capability a plugin
 //! actually has.
 
+use std::error::Error;
+use std::time::Duration;
+
+use reqwest::Url;
 use reqwest::redirect::Policy;
 use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
 use super::bindings::fulltime::plugin_api::host::{Host, NetworkFailure};
-use crate::constants::MAX_REDIRECTS;
+use crate::constants::{CONNECT_TIMEOUT, MAX_REDIRECTS, MAX_RESPONSE_BYTES};
 
 /// Per-instantiation state for a single plugin call: the hosts that plugin's
-/// manifest declared, the client used to reach them, and the (deliberately
+/// manifest declared, the plugin's shared client, and the (deliberately
 /// capability-less) WASI context every `wasm32-wasip2` component needs.
 ///
 /// A fresh [`HostState`] is created for every call (see the instance-per-call
@@ -35,33 +39,72 @@ pub(super) struct HostState {
 }
 
 impl HostState {
-    pub(super) fn new(allowed_hosts: Vec<String>) -> reqwest::Result<Self> {
-        let client = scoped_client(allowed_hosts.clone())?;
-        Ok(Self { allowed_hosts,
-                  client,
-                  wasi_ctx: WasiCtxBuilder::new().build(),
-                  wasi_table: ResourceTable::new() })
+    pub(super) fn new(allowed_hosts: Vec<String>, client: reqwest::Client) -> Self {
+        Self { allowed_hosts,
+               client,
+               wasi_ctx: WasiCtxBuilder::new().build(),
+               wasi_table: ResourceTable::new() }
     }
 }
 
-/// A client that applies the manifest's host list to every redirect hop, not
-/// only the URL the plugin asked for.
-fn scoped_client(allowed_hosts: Vec<String>) -> reqwest::Result<reqwest::Client> {
+/// The client shared by every call to one loaded plugin. It applies
+/// [`check_url`] to every redirect hop, not only the URL the plugin asked for.
+pub(super) fn scoped_client(allowed_hosts: Vec<String>, request_timeout: Duration)
+                            -> reqwest::Result<reqwest::Client> {
     let policy = Policy::custom(move |attempt| {
-        let declared = attempt.url()
-                              .host_str()
-                              .is_some_and(|host| allowed_hosts.iter().any(|a| a == host));
-        if !declared {
-            attempt.error("redirect to a host not declared in network_hosts")
+        // `previous` starts with the original URL, so it equals the hop number.
+        if attempt.previous().len() > MAX_REDIRECTS {
+            return attempt.error("too many redirects");
         }
-        else if attempt.previous().len() >= MAX_REDIRECTS {
-            attempt.error("too many redirects")
-        }
-        else {
-            attempt.follow()
+        match check_url(attempt.url(), &allowed_hosts) {
+            Ok(()) => attempt.follow(),
+            Err(reason) => attempt.error(reason),
         }
     });
-    reqwest::Client::builder().redirect(policy).build()
+    reqwest::Client::builder().redirect(policy)
+                              .connect_timeout(CONNECT_TIMEOUT)
+                              .timeout(request_timeout)
+                              .build()
+}
+
+/// Whether a plugin may request `url`: a declared host, over `https`.
+fn check_url(url: &Url, allowed_hosts: &[String]) -> Result<(), String> {
+    let host = url.host_str()
+                  .ok_or_else(|| format!("URL {url} has no host"))?;
+    if !allowed_hosts.iter().any(|allowed| allowed == host) {
+        return Err(format!("host {host:?} is not declared in this plugin's manifest network_hosts"));
+    }
+    // Test builds serve plain HTTP on loopback; there is no TLS test server.
+    let test_loopback = cfg!(test) && url.scheme() == "http" && host == "127.0.0.1";
+    if url.scheme() != "https" && !test_loopback {
+        return Err(format!("URL {url} is not https"));
+    }
+    Ok(())
+}
+
+/// Reads the body, giving up as soon as it passes [`MAX_RESPONSE_BYTES`].
+async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
+    let too_large = || format!("response body exceeds {MAX_RESPONSE_BYTES} bytes");
+    if response.content_length()
+               .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+    {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|err| describe(&err))? {
+        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
+/// `reqwest`'s `Display` omits the cause, e.g. why a redirect was refused.
+fn describe(error: &dyn Error) -> String {
+    std::iter::successors(Some(error), |err| (*err).source()).map(ToString::to_string)
+                                                             .collect::<Vec<_>>()
+                                                             .join(": ")
 }
 
 impl WasiView for HostState {
@@ -73,34 +116,24 @@ impl WasiView for HostState {
 
 impl Host for HostState {
     async fn fetch(&mut self, url: String) -> Result<Vec<u8>, NetworkFailure> {
-        let parsed = reqwest::Url::parse(&url).map_err(|err| NetworkFailure {
+        let parsed = Url::parse(&url).map_err(|err| NetworkFailure {
             message: format!("invalid URL {url:?}: {err}"),
         })?;
+        check_url(&parsed, &self.allowed_hosts).map_err(|message| NetworkFailure { message })?;
 
-        let host =
-            parsed.host_str()
-                  .ok_or_else(|| NetworkFailure { message: format!("URL {url:?} has no host"), })?;
-
-        if !self.allowed_hosts.iter().any(|allowed| allowed == host) {
-            return Err(NetworkFailure { message: format!("host {host:?} is not declared in this plugin's manifest network_hosts"), });
+        let response = self.client.get(parsed).send().await.map_err(|err| {
+                                                                NetworkFailure {
+            message: format!("request to {url:?} failed: {}", describe(&err)),
         }
-
-        let response = self
-            .client
-            .get(parsed)
-            .send()
-            .await
-            .map_err(|err| NetworkFailure {
-                message: format!("request to {url:?} failed: {err}"),
-            })?;
+                                                            })?;
 
         if !response.status().is_success() {
             return Err(NetworkFailure { message: format!("request to {url:?} returned non-success status {}",
                                                          response.status()), });
         }
 
-        response.bytes().await.map(|b| b.to_vec()).map_err(|err| NetworkFailure {
-            message: format!("reading response body from {url:?} failed: {err}"),
+        read_capped(response).await.map_err(|reason| NetworkFailure {
+            message: format!("reading response body from {url:?} failed: {reason}"),
         })
     }
 }

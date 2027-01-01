@@ -36,15 +36,19 @@ use bindings::fulltime::plugin_api::errors::ProviderError;
 pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, Standings};
 pub use error::PluginHostError;
 use fulltime_plugin_api::{INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
-use host_impl::HostState;
+use host_impl::{HostState, scoped_client};
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store};
+
+use crate::constants::REQUEST_TIMEOUT;
 
 /// A plugin whose manifest has been validated and whose component bytes have
 /// been compiled, ready to instantiate on demand.
 struct LoadedPlugin {
     component: Component,
     manifest:  Manifest,
+    /// Shared by every call, so connections are pooled per plugin.
+    client:    reqwest::Client,
 }
 
 /// Loads and invokes data-provider plugins.
@@ -132,7 +136,8 @@ impl PluginHost {
     /// parse, [`PluginHostError::IncompatibleVersion`] if the plugin targets
     /// a schema/interface version this host does not support, or
     /// [`PluginHostError::Compile`] if the component bytes don't compile as
-    /// a valid component.
+    /// a valid component, or [`PluginHostError::HttpClient`] if the plugin's
+    /// HTTP client cannot be built.
     pub fn load_from_source(&mut self, location: &str, manifest_source: &str,
                             component_bytes: Vec<u8>)
                             -> Result<(), PluginHostError> {
@@ -162,9 +167,15 @@ impl PluginHost {
             }
                                                                      })?;
 
+        let client = scoped_client(manifest.network_hosts.clone(), REQUEST_TIMEOUT).map_err(|source| {
+                         PluginHostError::HttpClient { plugin_id: manifest.id.clone(),
+                                                       source }
+                     })?;
+
         self.plugins.insert(manifest.id.clone(),
                             LoadedPlugin { component,
-                                           manifest });
+                                           manifest,
+                                           client });
         Ok(())
     }
 
@@ -301,10 +312,7 @@ impl PluginHost {
                                                                          plugin_id.to_owned(), })?;
 
         let host_state =
-            HostState::new(plugin.manifest.network_hosts.clone()).map_err(|source| {
-                PluginHostError::Call { plugin_id: plugin_id.to_owned(),
-                                        source:    source.into(), }
-            })?;
+            HostState::new(plugin.manifest.network_hosts.clone(), plugin.client.clone());
         let store = Store::new(&self.engine, host_state);
         Ok((store, plugin.component.clone(), self.linker.clone()))
     }

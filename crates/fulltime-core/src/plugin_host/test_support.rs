@@ -1,11 +1,23 @@
 //! Shared test-only helpers for `plugin_host`'s submodule tests.
 
 use std::path::PathBuf;
+use std::sync::LazyLock;
+
+type Fixture = Result<(PathBuf, PathBuf), Box<dyn std::error::Error>>;
 
 /// Compiles `fulltime-plugin-fixture` to `wasm32-wasip2` (a real component,
 /// not just a core wasm module — see that crate's own doc comment) and
 /// returns its manifest and component paths.
-pub(super) fn build_fixture() -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+///
+/// Built once per test process: a second `cargo build` replaces the `.wasm`
+/// while a parallel test is reading it.
+pub(super) fn build_fixture() -> Fixture {
+    static FIXTURE: LazyLock<Result<(PathBuf, PathBuf), String>> =
+        LazyLock::new(|| compile_fixture().map_err(|err| err.to_string()));
+    Ok(FIXTURE.clone()?)
+}
+
+fn compile_fixture() -> Fixture {
     let workspace_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
                                                                   .canonicalize()?;
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());

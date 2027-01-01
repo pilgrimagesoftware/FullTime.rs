@@ -15,6 +15,10 @@ use crate::ui::app_state::AppScreen;
 use crate::ui::views::components::tab_bar::render_tab_bar;
 use crate::ui::views::root_view::RootView;
 
+/// Header row height in pixels; the window setup centers the macOS traffic
+/// lights against it.
+pub const HEADER_HEIGHT: f32 = 56.0;
+
 /// Renders the header row: brand, screen nav, theme toggle.
 pub fn render_header(colors: &ColorTokens, active_screen: AppScreen, theme_key: ThemeKey,
                      cx: &mut Context<RootView>)
@@ -26,7 +30,7 @@ pub fn render_header(colors: &ColorTokens, active_screen: AppScreen, theme_key: 
         px(12.0)
     };
 
-    div().h(px(56.0))
+    div().h(px(HEADER_HEIGHT))
          .flex_none()
          .flex()
          .items_center()

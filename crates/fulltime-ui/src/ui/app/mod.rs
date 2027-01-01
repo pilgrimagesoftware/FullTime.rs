@@ -10,6 +10,7 @@ use rust_i18n::t;
 
 use crate::data::theme::FullTimeTheme;
 use crate::ui::actions::*;
+use crate::ui::views::header::HEADER_HEIGHT;
 use crate::ui::views::root_view::RootView;
 use crate::util::init::init_globals;
 
@@ -70,12 +71,12 @@ fn open_main_window(cx: &mut App) {
                                                        Some(t!("sidebar.app_name").to_string()
                                                                                   .into()),
                                                    appears_transparent:    true,
-                                                   // Vertically centers the
-                                                   // traffic lights within
-                                                   // `title_bar::render_title_bar`'s 44px-tall
-                                                   // row.
-                                                   traffic_light_position: Some(point(px(12.0),
-                                                                                      px(14.0))), }),
+                                                   // Centers the traffic lights in the
+                                                   // header. The titlebar container is
+                                                   // the 16px button height plus `2 * y`.
+                                                   traffic_light_position:
+                                                       Some(point(px(12.0),
+                                                                  px((HEADER_HEIGHT - 16.0) / 2.0))), }),
                         window_bounds: Some(WindowBounds::centered(None,
                                                                    Size { width:  px(1200.),
                                                                           height: px(800.), },

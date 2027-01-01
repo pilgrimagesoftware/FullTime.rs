@@ -24,22 +24,57 @@ pub struct PluginSummary {
 }
 
 /// One row of a fetched standings table, mirroring `fulltime-plugin-api`'s
-/// canonical `standings-row` shape minus any field the Standings screen
-/// doesn't render. There is no "recent form" field in the canonical schema
-/// (`Fixture`/`Standings`/`Competition`/`Team` only), so the screen's Form
-/// column has nothing to show for real rows — see
-/// `ui::views::standings`.
+/// canonical `standings-row` shape. The schema has no "recent form" field;
+/// it's derived from finished fixtures (see `ui::views::competition_data`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StandingsRowSnapshot {
-    pub team_name:     String,
-    pub rank:          u16,
-    pub played:        u16,
-    pub won:           u16,
-    pub drawn:         u16,
-    pub lost:          u16,
-    pub goals_for:     u16,
-    pub goals_against: u16,
-    pub points:        u16,
+    pub team_id:         String,
+    pub team_name:       String,
+    pub team_short_name: String,
+    pub rank:            u16,
+    pub played:          u16,
+    pub won:             u16,
+    pub drawn:           u16,
+    pub lost:            u16,
+    pub goals_for:       u16,
+    pub goals_against:   u16,
+    pub points:          u16,
+}
+
+/// Lifecycle state of a fixture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FixtureStatusSnapshot {
+    Scheduled,
+    Live,
+    Finished,
+    Postponed,
+    Cancelled,
+}
+
+/// Final or in-progress score of a fixture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScoreSnapshot {
+    pub home: u16,
+    pub away: u16,
+}
+
+/// A scheduled, running or completed match.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FixtureSnapshot {
+    pub id:              String,
+    /// Named matchday or group, absent for some formats.
+    pub group:           Option<String>,
+    /// RFC 3339 timestamp.
+    pub kickoff:         String,
+    pub home_team_id:    String,
+    pub home_name:       String,
+    pub home_short_name: String,
+    pub away_team_id:    String,
+    pub away_name:       String,
+    pub away_short_name: String,
+    pub venue:           Option<String>,
+    pub status:          FixtureStatusSnapshot,
+    pub score:           Option<ScoreSnapshot>,
 }
 
 /// A fetched standings table for one competition, single-group only (the
@@ -97,6 +132,14 @@ pub trait PluginManager: 'static {
     /// screen falls back to its mockup layout in that case.
     fn fetch_standings(&mut self, plugin_id: &str, competition_id: &str)
                        -> Option<StandingsSnapshot>;
+
+    /// Fetches `competition_id`'s fixtures, live. Empty if the plugin isn't
+    /// loaded or the fetch fails.
+    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot>;
+
+    /// Fetches `competition_id`'s completed fixtures, live. Empty if the
+    /// plugin isn't loaded or the fetch fails.
+    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot>;
 }
 
 /// [`gpui_kit::Global`] wrapper so a boxed [`PluginManager`] can be registered

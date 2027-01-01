@@ -41,7 +41,7 @@ use std::time::Duration;
 
 use bindings::Plugin;
 use bindings::fulltime::plugin_api::errors::ProviderError;
-pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, Standings};
+pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, FixtureStatus, Standings};
 pub use error::PluginHostError;
 use fulltime_plugin_api::{INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
 use host_impl::{HostState, scoped_client};

@@ -45,3 +45,45 @@ match_tab:
   summary: Summary
   lineups: Lineups
   stats: Stats
+fixture:
+  live: LIVE
+  full_time: FT
+  postponed: Postponed
+  cancelled: Cancelled
+  versus: vs
+standings:
+  no_league: No league selected
+  clubs: "%{count} clubs"
+  matchday: Matchday
+  full_schedule: Full schedule →
+  top_scorers: Top Scorers
+  goals: "%{count} goals"
+  champions_league: Champions League
+  europa_league: Europa League
+  relegation: Relegation
+history:
+  matchday_count: "%{count} Matchdays"
+  matchday_number: "Matchday %{number}"
+  view_standings: View standings →
+match_detail:
+  competition: Competition
+  matchday: Matchday
+  kickoff: Kickoff
+  venue: Venue
+  status: Status
+  scheduled: Scheduled
+  unknown: Unknown
+  summary_placeholder: Goal/card/substitution timeline goes here.
+  lineups_placeholder: Formation and substitutes go here.
+  stats_placeholder: Possession, shots, and other match stats go here.
+  lineups_unsupported: The data plugin does not provide lineups yet.
+  stats_unsupported: The data plugin does not provide match stats yet.
+team_detail:
+  meta: "%{competition} · #%{rank}"
+  played: Played
+  wins: Wins
+  points: Points
+  goals_for: Goals for
+  goals_against: Goals against
+  goal_difference: Goal difference
+  fixtures: Fixtures

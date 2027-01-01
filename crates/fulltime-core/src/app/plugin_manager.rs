@@ -8,13 +8,13 @@ use std::path::PathBuf;
 
 use fulltime_ui::ui::activity::{ActivityControllerHandle, Status};
 use fulltime_ui::ui::plugin_manager::{
-    CompetitionSummary, LeagueSummary, PluginManager, PluginManagerHandle, PluginSummary,
-    StandingsRowSnapshot, StandingsSnapshot,
+    CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
+    PluginManagerHandle, PluginSummary, ScoreSnapshot, StandingsRowSnapshot, StandingsSnapshot,
 };
 use gpui_kit::App;
 
-use crate::plugin_host::PluginHost;
 use crate::plugin_host::registry::PluginRegistry;
+use crate::plugin_host::{Fixture, FixtureStatus, PluginHost, PluginHostError};
 
 /// Records `label`/`status` into the activity log, if the controller is
 /// installed (see `fulltime_ui::ui::activity::install`, called before
@@ -27,6 +27,43 @@ fn record_activity(cx: &mut App, label: impl Into<String>, status: Status) {
         return;
     };
     entity.update(cx, |controller, cx| controller.record(label, status, cx));
+}
+
+/// Unwraps a fixture fetch into UI snapshots, logging a failure.
+fn fixture_snapshots(result: Result<Vec<Fixture>, PluginHostError>, plugin_id: &str,
+                     competition_id: &str)
+                     -> Vec<FixtureSnapshot> {
+    match result {
+        Ok(fixtures) => fixtures.into_iter().map(fixture_snapshot).collect(),
+        Err(error) => {
+            tracing::warn!(%plugin_id, %competition_id, %error, "failed to fetch fixtures");
+            Vec::new()
+        }
+    }
+}
+
+fn fixture_snapshot(fixture: Fixture) -> FixtureSnapshot {
+    let status = match fixture.status {
+        FixtureStatus::Scheduled => FixtureStatusSnapshot::Scheduled,
+        FixtureStatus::Live => FixtureStatusSnapshot::Live,
+        FixtureStatus::Finished => FixtureStatusSnapshot::Finished,
+        FixtureStatus::Postponed => FixtureStatusSnapshot::Postponed,
+        FixtureStatus::Cancelled => FixtureStatusSnapshot::Cancelled,
+    };
+
+    FixtureSnapshot { id: fixture.id,
+                      group: fixture.group,
+                      kickoff: fixture.kickoff,
+                      home_team_id: fixture.home_team.id,
+                      home_name: fixture.home_team.name,
+                      home_short_name: fixture.home_team.short_name,
+                      away_team_id: fixture.away_team.id,
+                      away_name: fixture.away_team.name,
+                      away_short_name: fixture.away_team.short_name,
+                      venue: fixture.venue,
+                      status,
+                      score: fixture.score.map(|score| ScoreSnapshot { home: score.home,
+                                                                       away: score.away, }) }
 }
 
 struct FulltimePluginManager {
@@ -120,15 +157,17 @@ impl PluginManager for FulltimePluginManager {
         let rows = standings.groups
                             .into_iter()
                             .flat_map(|group| group.rows)
-                            .map(|row| StandingsRowSnapshot { team_name:     row.team.name,
-                                                              rank:          row.rank,
-                                                              played:        row.played,
-                                                              won:           row.won,
-                                                              drawn:         row.drawn,
-                                                              lost:          row.lost,
-                                                              goals_for:     row.goals_for,
-                                                              goals_against: row.goals_against,
-                                                              points:        row.points, })
+                            .map(|row| StandingsRowSnapshot { team_id:         row.team.id,
+                                                              team_name:       row.team.name,
+                                                              team_short_name: row.team.short_name,
+                                                              rank:            row.rank,
+                                                              played:          row.played,
+                                                              won:             row.won,
+                                                              drawn:           row.drawn,
+                                                              lost:            row.lost,
+                                                              goals_for:       row.goals_for,
+                                                              goals_against:   row.goals_against,
+                                                              points:          row.points, })
                             .collect();
 
         let competition_name = self.competitions(plugin_id)
@@ -139,6 +178,16 @@ impl PluginManager for FulltimePluginManager {
 
         Some(StandingsSnapshot { competition_name,
                                  rows })
+    }
+
+    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot> {
+        let result = self.host.fetch_fixtures(plugin_id, competition_id);
+        fixture_snapshots(result, plugin_id, competition_id)
+    }
+
+    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot> {
+        let result = self.host.fetch_results(plugin_id, competition_id);
+        fixture_snapshots(result, plugin_id, competition_id)
     }
 }
 

@@ -4,11 +4,12 @@
 //! Owns the app-level nav state (active screen, active match tab, open
 //! history rows, and the league/competition selection) so the header,
 //! selector, and content views can read and mutate it via `cx.listener`/
-//! `Entity::update`. Only the Standings screen consumes the league
-//! selection's fetched data; every other screen still renders its
-//! empty-state layout from the mockup.
+//! `Entity::update`. The selected competition's standings and matches are
+//! fetched once per selection and shared by the Standings, Match, History and
+//! Team screens.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
 use gpui_kit::component::searchable_list::SearchableVec;
@@ -19,7 +20,8 @@ use rust_i18n::t;
 use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::{AppScreen, MatchTab};
-use crate::ui::plugin_manager::{PluginManagerHandle, StandingsSnapshot};
+use crate::ui::plugin_manager::PluginManagerHandle;
+use crate::ui::views::competition_data::{CompetitionData, merge_fixtures};
 use crate::ui::views::components::league_selector::{
     CompetitionComboboxState, CompetitionItem, LeagueComboboxState, LeagueItem, competition_index,
     league_index, render_league_selector,
@@ -45,10 +47,13 @@ pub struct RootView {
     pre_plugins_screen:                 AppScreen,
     selected_plugin_id:                 Option<String>,
     selected_competition_id:            Option<String>,
-    /// The selected league/competition's fetched standings, cached here so
-    /// re-rendering doesn't re-fetch over the network every frame. `None`
-    /// until a league is selected, or if the fetch failed.
-    current_standings:                  Option<StandingsSnapshot>,
+    /// The selected competition's fetched data, cached here so re-rendering
+    /// doesn't re-fetch over the network every frame.
+    competition_data:                   Rc<CompetitionData>,
+    /// Club shown on the Team screen; `None` means the table leader.
+    selected_team_id:                   Option<String>,
+    /// Fixture shown on the Match screen; `None` means the default pick.
+    selected_fixture_id:                Option<String>,
     league_combobox:                    Entity<LeagueComboboxState>,
     competition_combobox:               Entity<CompetitionComboboxState>,
     /// Set once at construction if the plugin host is unavailable or no
@@ -132,7 +137,9 @@ impl RootView {
                               pre_plugins_screen: AppScreen::Standings,
                               selected_plugin_id: None,
                               selected_competition_id: None,
-                              current_standings: None,
+                              competition_data: Rc::default(),
+                              selected_team_id: None,
+                              selected_fixture_id: None,
                               league_combobox,
                               competition_combobox,
                               league_selector_fallback,
@@ -172,7 +179,7 @@ impl RootView {
     }
 
     /// Selects `plugin_id` as the active league, auto-selecting its most
-    /// recent competition, and fetches that competition's standings.
+    /// recent competition, and fetches that competition's data.
     pub fn select_league(&mut self, plugin_id: String, window: &mut Window,
                          cx: &mut Context<Self>) {
         let leagues: Vec<LeagueItem> = if cx.has_global::<PluginManagerHandle>() {
@@ -214,26 +221,46 @@ impl RootView {
 
         self.selected_plugin_id = Some(plugin_id);
         self.selected_competition_id = competition_id;
-        self.refetch_standings(cx);
+        self.refetch_competition(cx);
     }
 
     /// Selects `competition_id` within the currently-selected league and
-    /// fetches its standings.
+    /// fetches its data.
     pub fn select_competition(&mut self, competition_id: String, cx: &mut Context<Self>) {
         self.selected_competition_id = Some(competition_id);
-        self.refetch_standings(cx);
+        self.refetch_competition(cx);
     }
 
-    fn refetch_standings(&mut self, cx: &mut Context<Self>) {
-        self.current_standings = match (&self.selected_plugin_id, &self.selected_competition_id) {
+    fn refetch_competition(&mut self, cx: &mut Context<Self>) {
+        let data = match (&self.selected_plugin_id, &self.selected_competition_id) {
             (Some(plugin_id), Some(competition_id)) if cx.has_global::<PluginManagerHandle>() => {
-                cx.global_mut::<PluginManagerHandle>()
-                  .0
-                  .fetch_standings(plugin_id, competition_id)
+                let manager = &mut cx.global_mut::<PluginManagerHandle>().0;
+                let standings = manager.fetch_standings(plugin_id, competition_id);
+                let fixtures = manager.fetch_fixtures(plugin_id, competition_id);
+                let results = manager.fetch_results(plugin_id, competition_id);
+                CompetitionData { standings,
+                                  matches: merge_fixtures(fixtures, results) }
             }
-            _ => None,
+            _ => CompetitionData::default(),
         };
+        self.competition_data = Rc::new(data);
+        // Selections and open rows refer to the previous competition.
+        self.selected_team_id = None;
+        self.selected_fixture_id = None;
+        self.history_open_rows.clear();
         cx.notify();
+    }
+
+    /// Shows `team_id` on the Team screen.
+    pub fn open_team(&mut self, team_id: String, cx: &mut Context<Self>) {
+        self.selected_team_id = Some(team_id);
+        self.set_screen(AppScreen::Team, cx);
+    }
+
+    /// Shows `fixture_id` on the Match screen.
+    pub fn open_match(&mut self, fixture_id: String, cx: &mut Context<Self>) {
+        self.selected_fixture_id = Some(fixture_id);
+        self.set_screen(AppScreen::Match, cx);
     }
 
     pub fn set_match_tab(&mut self, tab: MatchTab, cx: &mut Context<Self>) {
@@ -271,7 +298,9 @@ impl Render for RootView {
         let active_screen = self.active_screen;
         let active_match_tab = self.active_match_tab;
         let history_open_rows = self.history_open_rows.clone();
-        let current_standings = self.current_standings.clone();
+        let data = Rc::clone(&self.competition_data);
+        let team_id = self.selected_team_id.clone();
+        let fixture_id = self.selected_fixture_id.clone();
         let show_competition = self.selected_plugin_id.is_some();
 
         div().flex()
@@ -293,13 +322,28 @@ impl Render for RootView {
                          .p(px(20.0))
                          .gap(px(20.0))
                          .child(match active_screen {
-                             AppScreen::Standings => render_standings_screen(&colors, current_standings, cx).into_any_element(),
-                             AppScreen::Match => render_match_screen(&colors, active_match_tab, cx).into_any_element(),
-                             AppScreen::History => render_history_screen(&colors, &history_open_rows, cx).into_any_element(),
-                             AppScreen::Player => render_player_screen(&colors, cx).into_any_element(),
-                             AppScreen::Team => render_team_screen(&colors, cx).into_any_element(),
-                             AppScreen::Plugins => render_plugins_screen(&colors, cx).into_any_element(),
-                         }))
+                                    AppScreen::Standings => {
+                                        render_standings_screen(&colors, &data, cx)
+                                    }
+                                    AppScreen::Match => render_match_screen(&colors,
+                                                                            &data,
+                                                                            fixture_id.as_deref(),
+                                                                            active_match_tab,
+                                                                            cx),
+                                    AppScreen::History => render_history_screen(&colors,
+                                                                                &data,
+                                                                                &history_open_rows,
+                                                                                cx),
+                                    AppScreen::Player => {
+                                        render_player_screen(&colors, cx).into_any_element()
+                                    }
+                                    AppScreen::Team => {
+                                        render_team_screen(&colors, &data, team_id.as_deref(), cx)
+                                    }
+                                    AppScreen::Plugins => {
+                                        render_plugins_screen(&colors, cx).into_any_element()
+                                    }
+                                }))
              .child(render_status_bar(&colors, active_screen, cx))
     }
 }

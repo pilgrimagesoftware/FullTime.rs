@@ -1,12 +1,12 @@
 //! Player screen: back button + detail hero + 3-column stat grid. Empty-
 //! state only — no real player data exists yet.
 
-use gpui::prelude::*;
-use gpui::{Context, Hsla, div, px};
-use gpui_component::IconName;
-use gpui_component::Sizable;
-use gpui_component::avatar::Avatar;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable;
+use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Hsla, div, px};
 
 use crate::data::theme::ColorTokens;
 use crate::ui::app_state::AppScreen;
@@ -55,7 +55,7 @@ fn render_detail_hero(colors: &ColorTokens, name: &str, meta: &str) -> impl Into
                      .flex_col()
                      .gap(px(4.0))
                      .child(div().text_size(px(20.0))
-                                 .font_weight(gpui::FontWeight::BOLD)
+                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                  .child(name.to_string()))
                      .child(div().text_size(px(12.0))
                                  .text_color(colors.text_tertiary)

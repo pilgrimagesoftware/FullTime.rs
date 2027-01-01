@@ -4,8 +4,8 @@
 //! `crate` docs). [`setup`] opens a themed, empty main window so the shell
 //! is visibly running.
 
-use gpui::*;
-use gpui_component::{Root, init};
+use gpui_kit::component::{Theme, init};
+use gpui_kit::*;
 use rust_i18n::t;
 
 use crate::data::theme::FullTimeTheme;
@@ -23,7 +23,7 @@ pub fn setup(cx: &mut App) {
     // etc. all render with gpui-component's default light colors regardless
     // of which FullTime theme is active.
     let initial_theme = cx.global::<FullTimeTheme>().clone();
-    cx.update_global::<gpui_component::Theme, _>(|theme, _cx| {
+    cx.update_global::<Theme, _>(|theme, _cx| {
           theme.font_family = initial_theme.fonts.body_font.clone();
           crate::data::theme::apply_theme_colors(theme, &initial_theme.colors);
       });
@@ -61,31 +61,35 @@ pub fn setup(cx: &mut App) {
     cx.activate(true);
 }
 
-/// Opens the main FullTime window.
-///
-/// # Panics
-///
-/// Panics if the window cannot be opened.
-#[allow(clippy::expect_used)]
+/// Opens the main FullTime window, quitting the app if the platform cannot open
+/// it.
 fn open_main_window(cx: &mut App) {
-    cx.open_window(
-        WindowOptions {
-            titlebar: Some(TitlebarOptions {
-                title: Some(t!("sidebar.app_name").to_string().into()),
-                appears_transparent: true,
-                // Vertically centers the traffic lights within
-                // `title_bar::render_title_bar`'s 44px-tall row.
-                traffic_light_position: Some(point(px(12.0), px(14.0))),
-            }),
-            window_bounds: Some(WindowBounds::centered(Size { width: px(1200.), height: px(800.) }, cx)),
-            ..Default::default()
-        },
-        |window, cx| {
-            let view = cx.new(|cx| RootView::new(window, cx));
-            cx.new(|cx| Root::new(view, window, cx).bordered(false))
-        },
-    )
-    .expect("failed to open main window");
+    let options =
+        WindowOptions { titlebar:
+                            Some(TitlebarOptions { title:
+                                                       Some(t!("sidebar.app_name").to_string()
+                                                                                  .into()),
+                                                   appears_transparent:    true,
+                                                   // Vertically centers the
+                                                   // traffic lights within
+                                                   // `title_bar::render_title_bar`'s 44px-tall row.
+                                                   traffic_light_position: Some(point(px(12.0),
+                                                                                      px(14.0))), }),
+                        window_bounds: Some(WindowBounds::centered(None,
+                                                                   Size { width:  px(1200.),
+                                                                          height: px(800.), },
+                                                                   cx)),
+                        ..Default::default() };
+    let opening = open_window(options, cx, |window, cx| {
+        cx.new(|cx| RootView::new(window, cx))
+    });
+    cx.spawn(async move |cx| {
+          if let Err(error) = opening.await {
+              tracing::error!(%error, "failed to open main window");
+              cx.update(|cx| cx.quit());
+          }
+      })
+      .detach();
 }
 
 /// Builds the native menu bar.

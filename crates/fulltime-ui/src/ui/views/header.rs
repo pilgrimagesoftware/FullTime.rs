@@ -6,8 +6,8 @@
 //! `ui::views::components::league_selector` — since leagues are no longer a
 //! fixed list of five.
 
-use gpui::prelude::*;
-use gpui::{Context, MouseButton, div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, MouseButton, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme, ThemeKey};
@@ -51,7 +51,7 @@ fn render_brand(colors: &ColorTokens, cx: &mut Context<RootView>) -> impl IntoEl
          .gap(px(8.0))
          .child(div().size(px(22.0)).rounded_full().bg(accent))
          .child(div().text_size(theme.type_scale.brand)
-                     .font_weight(gpui::FontWeight::EXTRA_BOLD)
+                     .font_weight(gpui_kit::FontWeight::EXTRA_BOLD)
                      .text_color(colors.text_primary)
                      .child(t!("sidebar.app_name").to_string()))
 }

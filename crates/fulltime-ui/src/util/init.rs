@@ -1,4 +1,4 @@
-use gpui::App;
+use gpui_kit::App;
 
 use crate::data::theme::FullTimeTheme;
 use crate::i18n;

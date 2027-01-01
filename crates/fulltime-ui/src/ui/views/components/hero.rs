@@ -6,8 +6,8 @@
 //! migration and kept custom: this is a page-level layout composition,
 //! not a discrete widget the pinned revision has an equivalent for.
 
-use gpui::prelude::*;
-use gpui::{App, SharedString, div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, SharedString, div, px};
 
 use crate::data::theme::FullTimeTheme;
 
@@ -36,7 +36,7 @@ pub fn render_hero(kicker: impl Into<SharedString>, title: impl Into<SharedStrin
                                  .text_color(colors.text_tertiary)
                                  .child(kicker.into()))
                      .child(div().text_size(type_scale.hero_title)
-                                 .font_weight(gpui::FontWeight::BOLD)
+                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                  .text_color(colors.text_primary)
                                  .child(title.into())))
          .child(trailing)

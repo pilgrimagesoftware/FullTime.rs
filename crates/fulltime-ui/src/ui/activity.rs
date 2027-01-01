@@ -11,7 +11,7 @@
 use std::collections::VecDeque;
 
 use chrono::{DateTime, Utc};
-use gpui::{App, AppContext as _, Context, Entity, Global};
+use gpui_kit::{App, AppContext as _, Context, Entity, Global};
 
 /// Oldest-evicted-first cap on the in-memory log, matching `dtrpg-app.rs`'s
 /// `ALERT_LOG_CAP`. Fixed rather than configurable — see design.md's Open
@@ -156,11 +156,11 @@ pub fn install(cx: &mut App) -> Entity<ActivityController> {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui_kit::TestAppContext;
 
     use super::*;
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn eviction_removes_oldest_entry_first(cx: &mut TestAppContext) {
         let controller = cx.new(|_| ActivityController::new());
         controller.update(cx, |controller, cx| {
@@ -179,7 +179,7 @@ mod tests {
                    Some("overflow"));
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn alert_snapshot_includes_only_failed_entries(cx: &mut TestAppContext) {
         let controller = cx.new(|_| ActivityController::new());
         controller.update(cx, |controller, cx| {
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(snapshot.entries[0].label, "bad");
     }
 
-    #[gpui::test]
+    #[gpui_kit::test]
     fn opening_alerts_panel_clears_unread(cx: &mut TestAppContext) {
         let controller = cx.new(|_| ActivityController::new());
         controller.update(cx, |controller, cx| {

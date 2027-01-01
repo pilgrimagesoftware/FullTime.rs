@@ -1,10 +1,10 @@
-//! Tab bar component: a pill-style tab row wrapping `gpui_component::Tab`/
+//! Tab bar component: a pill-style tab row wrapping `gpui_kit::component::Tab`/
 //! `TabBar`, reused by the header's league and screen navigation and by the
 //! Match screen's Summary/Lineups/Stats tabs.
 
-use gpui::prelude::*;
-use gpui::{App, ElementId, Window};
-use gpui_component::tab::{Tab, TabBar};
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, ElementId, Window};
 
 /// Renders a pill-style tab bar. `on_click` receives the clicked tab's
 /// index; callers translate that back into their own enum/state.

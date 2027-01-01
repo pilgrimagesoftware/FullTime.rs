@@ -7,8 +7,8 @@
 //! with `Tag`-based status pills elsewhere, so swapping it in would blur
 //! a visual distinction the design relies on.
 
-use gpui::prelude::*;
-use gpui::{App, Hsla, SharedString, div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Hsla, SharedString, div, px};
 
 use crate::data::theme::FullTimeTheme;
 

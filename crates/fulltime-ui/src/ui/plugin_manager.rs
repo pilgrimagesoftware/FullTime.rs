@@ -4,12 +4,12 @@
 //! `fulltime-ui` has no dependency on `wasmtime`/`fulltime-plugin-api` — the
 //! real implementation (backed by `fulltime-core`'s `PluginHost`/
 //! `PluginRegistry`) lives in `fulltime-core` and is injected as a
-//! [`gpui::Global`] before the main window opens (see
+//! [`gpui_kit::Global`] before the main window opens (see
 //! `fulltime-core`'s `app::plugin_manager`). This keeps the plugin host
 //! runtime out of the UI crate's dependency graph, the same way it has no
 //! direct dependency on league-data types.
 
-use gpui::{App, Global};
+use gpui_kit::{App, Global};
 
 /// A plugin as the Plugins screen displays it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +99,7 @@ pub trait PluginManager: 'static {
                        -> Option<StandingsSnapshot>;
 }
 
-/// [`gpui::Global`] wrapper so a boxed [`PluginManager`] can be registered
+/// [`gpui_kit::Global`] wrapper so a boxed [`PluginManager`] can be registered
 /// with `cx.set_global`. Absent entirely (no global set) means the plugin
 /// host runtime isn't compiled in for this build.
 pub struct PluginManagerHandle(pub Box<dyn PluginManager>);

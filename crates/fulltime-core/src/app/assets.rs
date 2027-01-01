@@ -1,14 +1,14 @@
 //! App-specific icon assets, embedded from the workspace-level `assets/icons`
 //! directory.
 //!
-//! `gpui::Application::with_assets` accepts only a single
-//! [`gpui::AssetSource`], so [`Assets`] falls back to
-//! [`gpui_component_assets::Assets`] for any path it doesn't embed itself,
+//! `gpui_kit::Application::with_assets` accepts only a single
+//! [`gpui_kit::AssetSource`], so [`Assets`] falls back to
+//! [`gpui_kit::assets::Assets`] for any path it doesn't embed itself,
 //! keeping `IconName` lookups (used throughout the UI) working unchanged.
 
 use std::borrow::Cow;
 
-use gpui::{AssetSource, Result, SharedString};
+use gpui_kit::{AssetSource, Result, SharedString};
 
 /// Embeds this app's custom icon set from the workspace `assets/icons`
 /// directory, falling back to `gpui-component`'s bundled icons.
@@ -19,7 +19,7 @@ pub struct Assets;
 
 impl Assets {
     /// Creates a new instance. `endpoint` exists only for source
-    /// compatibility with [`gpui_component_assets::Assets::new`] and is
+    /// compatibility with [`gpui_kit::assets::Assets::new`] and is
     /// ignored — assets are embedded into the binary at compile time.
     pub fn new(_endpoint: impl Into<SharedString>) -> Self {
         Self
@@ -36,14 +36,14 @@ impl AssetSource for Assets {
             return Ok(Some(file.data));
         }
 
-        gpui_component_assets::Assets.load(path)
+        gpui_kit::assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut names: Vec<SharedString> = Self::iter().filter(|p| p.starts_with(path))
                                                        .map(Into::into)
                                                        .collect();
-        names.extend(gpui_component_assets::Assets.list(path)?);
+        names.extend(gpui_kit::assets::Assets.list(path)?);
         Ok(names)
     }
 }

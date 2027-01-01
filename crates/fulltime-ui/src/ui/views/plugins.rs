@@ -4,12 +4,12 @@
 //! global; see that module for why `fulltime-ui` doesn't own this state
 //! directly.
 
-use gpui::prelude::*;
-use gpui::{App, Context, SharedString, div, px};
-use gpui_component::IconName;
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::group_box::{GroupBox, GroupBoxVariants as _};
-use gpui_component::switch::Switch;
+use gpui_kit::component::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
+use gpui_kit::component::switch::Switch;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Context, SharedString, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme};
@@ -21,7 +21,7 @@ pub fn render_plugins_screen(colors: &ColorTokens, cx: &mut Context<RootView>) -
                      .items_center()
                      .justify_between()
                      .child(div().text_size(px(20.0))
-                                 .font_weight(gpui::FontWeight::BOLD)
+                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                  .text_color(colors.text_primary)
                                  .child(t!("screen.plugins").to_string()))
                      .child(Button::new("plugins-close").ghost()
@@ -79,7 +79,7 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
     row_card(cx).child(div().flex()
                            .flex_col()
                            .gap(px(2.0))
-                           .child(div().font_weight(gpui::FontWeight::SEMIBOLD)
+                           .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                        .child(plugin.id.clone()))
                            .child(div().text_size(px(12.0))
                                        .text_color(colors.text_tertiary)
@@ -95,7 +95,7 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
                                             }))
 }
 
-/// Bordered, rounded row card via `gpui_component::group_box::GroupBox`,
+/// Bordered, rounded row card via `gpui_kit::component::group_box::GroupBox`,
 /// overriding the content container to lay out its children as a
 /// space-between row (matching the plugin row's previous hand-rolled
 /// `.flex_row().items_center().justify_between()` card) and to match this

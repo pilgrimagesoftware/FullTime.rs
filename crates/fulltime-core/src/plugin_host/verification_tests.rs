@@ -14,11 +14,11 @@ use super::test_support::build_fixture;
 use super::{PluginHost, PluginHostError, ProviderError};
 use crate::constants::{MAX_REDIRECTS, MAX_RESPONSE_BYTES};
 
-type TestResult = Result<(), Box<dyn Error>>;
+pub(super) type TestResult = Result<(), Box<dyn Error>>;
 type Server = JoinHandle<std::io::Result<()>>;
 
 /// Loads the fixture component under `id`, allowed to reach only `hosts`.
-fn load_fixture(host: &mut PluginHost, id: &str, hosts: &[&str]) -> TestResult {
+pub(super) fn load_fixture(host: &mut PluginHost, id: &str, hosts: &[&str]) -> TestResult {
     let (_, wasm_path) = build_fixture()?;
     let manifest = format!(
                            "id = {id:?}\nname = \"Fixture\"\nversion = \"0.1.0\"\n\
@@ -29,7 +29,7 @@ fn load_fixture(host: &mut PluginHost, id: &str, hosts: &[&str]) -> TestResult {
 }
 
 /// Runs a fixture sandbox probe and returns the message it failed with.
-fn denial(host: &mut PluginHost, probe: &str) -> Result<String, Box<dyn Error>> {
+pub(super) fn denial(host: &mut PluginHost, probe: &str) -> Result<String, Box<dyn Error>> {
     match host.fetch_metadata("fixture", probe) {
         Err(PluginHostError::ProviderError { source, .. }) => Ok(match source {
             ProviderError::NetworkFailure(failure) => failure.message,
@@ -92,14 +92,14 @@ fn loopback_denial(url: &str) -> Result<String, Box<dyn Error>> {
 }
 
 /// A loopback listener that must never be connected to.
-fn untouched_listener() -> Result<(TcpListener, u16), Box<dyn Error>> {
+pub(super) fn untouched_listener() -> Result<(TcpListener, u16), Box<dyn Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     Ok((listener, port))
 }
 
-fn assert_untouched(listener: &TcpListener) {
+pub(super) fn assert_untouched(listener: &TcpListener) {
     assert!(matches!(listener.accept(), Err(err) if err.kind() == ErrorKind::WouldBlock),
             "the undeclared host received a connection");
 }

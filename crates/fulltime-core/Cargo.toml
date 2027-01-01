@@ -23,7 +23,7 @@ name = "FullTime"
 path = "src/main.rs"
 
 [dependencies]
-tokio = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["net", "time"], optional = true }
 fulltime-ui.workspace = true
 gpui-kit.workspace = true
 tracing = { workspace = true }

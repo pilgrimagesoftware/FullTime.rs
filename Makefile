@@ -67,4 +67,5 @@ run:
 # cargo-packager reads its config from the manifest in the current directory.
 # Needs `cargo install cargo-packager --locked`.
 package:
+	./scripts/vendor-bundesliga-plugin.sh --release
 	cd crates/fulltime-core && $(CARGO) packager --release --formats app,dmg

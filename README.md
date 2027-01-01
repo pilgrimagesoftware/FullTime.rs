@@ -20,10 +20,16 @@ cargo run -p fulltime-core
 # Build the workspace
 cargo build
 
-# Lint and format
-cargo clippy --all-targets
-cargo +nightly fmt
+# Format with the pinned nightly rustfmt
+make fmt
+
+# Full local gate (same as `make`)
+make all
 ```
+
+`make all` checks formatting, fails on any `.rs` file over 500 lines, any source file no module
+declares and any third-party workflow `uses:` not pinned to a commit SHA, then runs clippy, tests
+and the build.
 
 ## Architecture
 

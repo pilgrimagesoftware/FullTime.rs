@@ -9,5 +9,5 @@ assets/plugins/<plugin-id>/manifest.toml
 assets/plugins/<plugin-id>/plugin.wasm
 ```
 
-Empty for now — the Bundesliga reference plugin (`Plugins/Bundesliga`) lands
-here once `openspec/changes/plugin-host-runtime` task 5.2 wires it in.
+Nothing here is committed: run `make vendor-plugin` (`scripts/vendor-bundesliga-plugin.sh`)
+to build the Bundesliga reference plugin (`plugins/bundesliga`) into this directory.

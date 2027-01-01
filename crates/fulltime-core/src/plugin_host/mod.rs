@@ -7,16 +7,8 @@
 //! `openspec/changes/plugin-host-runtime/design.md` for the design decisions
 //! behind the instance-per-call model this module uses.
 //!
-//! Gated behind the `plugin-host` feature; see `Cargo.toml`.
-//!
-//! `app::plugin_manager` (in `fulltime-core`) wires loading/discovery/
-//! enable-disable into the Plugins screen already. The data-fetching calls
-//! (`list_competitions`, `fetch_fixtures`, ...) and their canonical-schema
-//! return types are still unused outside this module's own tests: task
-//! group 5 ("App Cutover") in `openspec/changes/plugin-host-runtime/tasks.md`
-//! is what wires league/match/team data through them.
-#![allow(dead_code,
-         reason = "data-fetching calls consumed by app cutover in task group 5")]
+//! `app::plugin_manager` (in `fulltime-core`) wires loading, discovery,
+//! enable/disable, and data fetching into the UI.
 
 mod bindings;
 mod bundled;
@@ -327,6 +319,8 @@ impl PluginHost {
     ///
     /// # Errors
     /// See [`Self::list_competitions`].
+    #[allow(dead_code,
+            reason = "part of the data-provider interface; no screen calls it yet")]
     pub fn fetch_metadata(&mut self, plugin_id: &str, competition_id: &str)
                           -> Result<Competition, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;

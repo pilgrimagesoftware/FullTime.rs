@@ -267,7 +267,7 @@ fn median_and_p95(iterations: usize, mut call: impl FnMut() -> TestResult)
     Ok((samples[iterations / 2], samples[iterations * 95 / 100]))
 }
 
-/// Run with `cargo test --release --features fulltime-core/plugin-host \
+/// Run with `cargo test --release \
 /// -p fulltime-core fetch_latency -- --ignored --nocapture`.
 #[test]
 #[ignore = "timing report, run explicitly in release"]

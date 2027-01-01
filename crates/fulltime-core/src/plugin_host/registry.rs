@@ -41,6 +41,7 @@ pub struct DiscoveredPlugin {
     /// The plugin's parsed, valid manifest.
     pub manifest: Manifest,
     /// Where this plugin was discovered.
+    #[allow(dead_code, reason = "read only by tests")]
     pub source:   PluginSource,
     artifact:     PluginArtifact,
 }

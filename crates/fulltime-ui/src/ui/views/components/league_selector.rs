@@ -8,11 +8,11 @@
 //! Selecting either updates `RootView`'s selection and triggers a live
 //! standings fetch - see `RootView::select_league`/`select_competition`.
 
-use gpui::prelude::*;
-use gpui::{AnyElement, Entity, SharedString, div, px};
-use gpui_component::IndexPath;
-use gpui_component::combobox::{Combobox, ComboboxState};
-use gpui_component::searchable_list::{SearchableListItem, SearchableVec};
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::combobox::{Combobox, ComboboxState};
+use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Entity, SharedString, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;

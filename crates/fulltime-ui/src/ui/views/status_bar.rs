@@ -3,14 +3,14 @@
 //! for cross-screen utilities — Plugins, Activity, and Alerts — matching
 //! the status-bar convention in `dtrpg-app.rs`.
 
-use gpui::prelude::*;
-use gpui::{Anchor, Context, div, px};
-use gpui_component::badge::Badge;
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::popover::Popover;
-use gpui_component::progress::ProgressCircle;
-use gpui_component::status_bar::StatusBar;
-use gpui_component::{Icon, Selectable as _, Sizable as _, Size};
+use gpui_kit::component::badge::Badge;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::popover::Popover;
+use gpui_kit::component::progress::ProgressCircle;
+use gpui_kit::component::status_bar::StatusBar;
+use gpui_kit::component::{Icon, Selectable as _, Sizable as _, Size};
+use gpui_kit::prelude::*;
+use gpui_kit::{Anchor, Context, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;

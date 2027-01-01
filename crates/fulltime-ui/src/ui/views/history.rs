@@ -4,11 +4,11 @@
 
 use std::collections::HashSet;
 
-use gpui::prelude::*;
-use gpui::{AnyElement, Context, div, px};
-use gpui_component::IconName;
-use gpui_component::Sizable;
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, div, px};
 
 use crate::data::theme::ColorTokens;
 use crate::ui::app_state::AppScreen;

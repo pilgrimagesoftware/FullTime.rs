@@ -5,8 +5,8 @@
 //! migration and kept custom: this is a page-level layout composition,
 //! not a discrete widget the pinned revision has an equivalent for.
 
-use gpui::prelude::*;
-use gpui::{App, SharedString, div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{App, SharedString, div, px};
 
 use crate::data::theme::FullTimeTheme;
 
@@ -39,7 +39,7 @@ pub fn render_stat_grid(cells: &[StatCell], cx: &App) -> impl IntoElement {
                                         .rounded(px(12.0))
                                         .bg(colors.surface_alt)
                                         .child(div().text_size(px(20.0))
-                                                    .font_weight(gpui::FontWeight::BOLD)
+                                                    .font_weight(gpui_kit::FontWeight::BOLD)
                                                     .text_color(colors.text_primary)
                                                     .child(cell.value.clone()))
                                         .child(div().text_size(px(11.0))

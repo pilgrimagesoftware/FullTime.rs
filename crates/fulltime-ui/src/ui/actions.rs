@@ -1,6 +1,6 @@
 //! App-level and window-level gpui actions for FullTime.
 
-use gpui::actions;
+use gpui_kit::actions;
 
 // App-level actions
 actions!(fulltime,

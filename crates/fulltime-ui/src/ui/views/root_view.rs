@@ -10,10 +10,10 @@
 
 use std::collections::HashSet;
 
-use gpui::prelude::*;
-use gpui::{Context, Entity, Render, SharedString, Subscription, Window, div, px};
-use gpui_component::combobox::{ComboboxEvent, ComboboxState};
-use gpui_component::searchable_list::SearchableVec;
+use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
+use gpui_kit::component::searchable_list::SearchableVec;
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Entity, Render, SharedString, Subscription, Window, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{FullTimeTheme, ThemeKey};
@@ -255,7 +255,7 @@ impl RootView {
             ThemeKey::PitchNight => ThemeKey::Pitch,
         };
         let next_theme = FullTimeTheme::new(next_key, current.fonts.clone());
-        cx.update_global::<gpui_component::Theme, _>(|theme, _cx| {
+        cx.update_global::<gpui_kit::component::Theme, _>(|theme, _cx| {
               theme.font_family = next_theme.fonts.body_font.clone();
               crate::data::theme::apply_theme_colors(theme, &next_theme.colors);
           });

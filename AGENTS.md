@@ -11,15 +11,14 @@ architecture overview.
 
 ## Gotchas
 
-- `gpui`/`gpui_platform` are pinned directly against `zed-industries/zed` at a specific `rev` in
-  the root `Cargo.toml`, not just pulled in transitively through `gpui-component`. `gpui-component`
-  pins its own `gpui`/`gpui_platform` rev independently in its own `Cargo.toml` - the two revs are
-  not the same and updating one doesn't update the other.
+- GPUI, the platform layer, the component library and the default assets all come from `gpui-kit`
+  (ADR 0002). Import them as `gpui_kit`, `gpui_kit::platform`, `gpui_kit::component` and
+  `gpui_kit::assets`; don't add a direct `gpui` dependency.
 - `gpui-component` ships widgets that overlap in name but not behavior with hand-rolled
-  fulltime-ui code: `gpui_component::badge::Badge` is a notification-count/dot overlay, not the
-  same thing as an initials-based avatar badge (that maps to `gpui_component::avatar::Avatar`
+  fulltime-ui code: `gpui_kit::component::badge::Badge` is a notification-count/dot overlay, not the
+  same thing as an initials-based avatar badge (that maps to `gpui_kit::component::avatar::Avatar`
   instead). Check the actual widget behavior, not just the name, before assuming a match.
-- `gpui-component` widgets read colors from `cx.theme()` (`gpui_component::Theme`), a separate
+- `gpui-component` widgets read colors from `cx.theme()` (`gpui_kit::component::Theme`), a separate
   global from this app's own `FullTimeTheme`. The two are synced only via
   `data::theme::apply_theme_colors`, called on theme application - a `gpui-component` widget
   using a semantic color field that function doesn't map yet will silently render

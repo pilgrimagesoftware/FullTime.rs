@@ -2,20 +2,20 @@
 //! tabs. Empty-state only — tab bodies are static placeholders, no live
 //! match data exists yet.
 
-use gpui::prelude::*;
-use gpui::{AnimationExt, AnyElement, Context, Hsla, SharedString, div, px};
-use gpui_component::IconName;
-use gpui_component::Sizable;
-use gpui_component::avatar::Avatar;
-use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::tag::{Tag, TagVariant};
+use gpui_kit::component::IconName;
+use gpui_kit::component::Sizable;
+use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tag::{Tag, TagVariant};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnimationExt, AnyElement, Context, Hsla, SharedString, div, px};
 
 use crate::data::theme::ColorTokens;
 use crate::ui::app_state::{AppScreen, MatchStatus, MatchTab};
 use crate::ui::views::components::tab_bar::render_tab_bar;
 use crate::ui::views::root_view::RootView;
 
-/// Renders a match status indicator via `gpui_component::tag::Tag`,
+/// Renders a match status indicator via `gpui_kit::component::tag::Tag`,
 /// mapping `MatchStatus` to the `Tag` variant whose theme color matches its
 /// previous hand-rolled color: `Live` used the theme's accent (now
 /// `Danger`, since `Live` reads as this app's "urgent" state), `FullTime`
@@ -34,12 +34,12 @@ fn render_match_status(status: MatchStatus, label: impl Into<SharedString>) -> A
                         .px(px(8.0))
                         .py(px(2.0))
                         .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .child(label.into());
 
     if status == MatchStatus::Live {
         tag.with_animation("live-status-pulse",
-                           gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
+                           gpui_kit::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
                            |this, delta| {
                                let opacity =
                                    1.0 - (delta * std::f32::consts::PI).sin().abs() * 0.65;
@@ -100,7 +100,7 @@ fn render_score_header(colors: &ColorTokens) -> impl IntoElement {
                      .gap(px(6.0))
                      .child(render_match_status(MatchStatus::Live, "LIVE"))
                      .child(div().text_size(px(44.0))
-                                 .font_weight(gpui::FontWeight::BOLD)
+                                 .font_weight(gpui_kit::FontWeight::BOLD)
                                  .child("2 - 1"))
                      .child(div().text_size(px(11.0))
                                  .text_color(colors.text_tertiary)

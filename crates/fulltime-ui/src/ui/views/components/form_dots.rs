@@ -6,8 +6,8 @@
 //! migration and kept custom: no widget in the pinned revision represents
 //! a multi-dot result strip.
 
-use gpui::prelude::*;
-use gpui::{div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{div, px};
 
 use crate::data::theme::form_colors;
 

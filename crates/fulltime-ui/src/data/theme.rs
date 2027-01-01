@@ -7,7 +7,7 @@
 //! pre-computed HSLA approximations rather than a runtime OKLCH conversion —
 //! see `openspec/changes/ui-skeleton/design.md`.
 
-use gpui::{Hsla, Pixels, SharedString, hsla, px};
+use gpui_kit::{Hsla, Pixels, SharedString, hsla, px};
 
 const DEFAULT_BODY_FONT: &str = "Manrope";
 const DEFAULT_HEADING_FONT: &str = "Sora";
@@ -154,7 +154,7 @@ pub struct FullTimeTheme {
     pub radius:     RadiusTokens,
 }
 
-impl gpui::Global for FullTimeTheme {}
+impl gpui_kit::Global for FullTimeTheme {}
 
 impl FullTimeTheme {
     /// Constructs the theme for `key` and `fonts`.
@@ -213,15 +213,15 @@ pub fn form_colors() -> FormColors {
                  loss: hsla(25.0 / 360.0, 0.65, 0.50, 1.0), }
 }
 
-/// Overrides `gpui_component::Theme`'s semantic colors to match `colors`.
+/// Overrides `gpui_kit::component::Theme`'s semantic colors to match `colors`.
 ///
 /// `gpui-component` widgets (`Button`, `Input`, `Popover`/`PopupMenu`,
 /// tooltips, scrollbars, `Sidebar`, `TabBar`/`Tab`, `StatusBar`, `TitleBar`,
-/// etc.) read their colors from `cx.theme()` (`gpui_component::Theme`),
+/// etc.) read their colors from `cx.theme()` (`gpui_kit::component::Theme`),
 /// which is a separate global from [`FullTimeTheme`] and is never otherwise
 /// synced with the active FullTime palette. Call this whenever
 /// [`FullTimeTheme`] changes.
-pub fn apply_theme_colors(theme: &mut gpui_component::Theme, colors: &ColorTokens) {
+pub fn apply_theme_colors(theme: &mut gpui_kit::component::Theme, colors: &ColorTokens) {
     theme.colors.background = colors.surface;
     theme.colors.foreground = colors.text_primary;
     theme.colors.border = colors.border;
@@ -349,12 +349,12 @@ pub fn apply_theme_colors(theme: &mut gpui_component::Theme, colors: &ColorToken
 
 fn hex(r: u8, g: u8, b: u8) -> Hsla {
     let n = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
-    gpui::rgb(n).into()
+    gpui_kit::rgb(n).into()
 }
 
 fn hex_a(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     let n = (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b);
-    let base: Hsla = gpui::rgb(n).into();
+    let base: Hsla = gpui_kit::rgb(n).into();
     Hsla { a, ..base }
 }
 

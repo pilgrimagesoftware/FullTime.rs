@@ -9,12 +9,12 @@
 //! virtualized `DataTable`, which proved unreliable for this small, static
 //! row set.
 
-use gpui::prelude::*;
-use gpui::{AnimationExt, AnyElement, App, Hsla, SharedString, div, px};
-use gpui_component::Sizable;
-use gpui_component::avatar::Avatar;
-use gpui_component::group_box::{GroupBox, GroupBoxVariants as _};
-use gpui_component::tag::{Tag, TagVariant};
+use gpui_kit::component::Sizable;
+use gpui_kit::component::avatar::Avatar;
+use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
+use gpui_kit::component::tag::{Tag, TagVariant};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnimationExt, AnyElement, App, Hsla, SharedString, div, px};
 
 use crate::data::theme::{ColorTokens, FullTimeTheme, ZoneColors, zone_colors};
 use crate::ui::app_state::MatchStatus;
@@ -263,7 +263,7 @@ fn grid_cell(bg: Hsla, text_color: Hsla, value: String) -> AnyElement {
 
 fn render_matchday_rail(colors: &ColorTokens, cx: &App) -> impl IntoElement {
     card_group_box(cx).child(div().text_size(px(14.5))
-                                  .font_weight(gpui::FontWeight::BOLD)
+                                  .font_weight(gpui_kit::FontWeight::BOLD)
                                   .child("Matchday"))
                       .children((1..=4).map(render_matchday_fixture))
                       .child(div().text_size(px(12.0))
@@ -271,12 +271,12 @@ fn render_matchday_rail(colors: &ColorTokens, cx: &App) -> impl IntoElement {
                                   .child("Full schedule →"))
 }
 
-/// Bordered, rounded card container via `gpui_component::group_box::GroupBox`,
-/// overriding its content background/radius/gap defaults to match this
-/// app's `surface`/`radius.base` tokens and `px(12.0)` child gap
-/// (`GroupBox::Outline` gives a matching 1px border and `px(16.0)`
-/// padding, but no background, a 6px radius, and a 16px rather than 12px
-/// gap between children).
+/// Bordered, rounded card container via
+/// `gpui_kit::component::group_box::GroupBox`, overriding its content
+/// background/radius/gap defaults to match this app's `surface`/`radius.base`
+/// tokens and `px(12.0)` child gap (`GroupBox::Outline` gives a matching 1px
+/// border and `px(16.0)` padding, but no background, a 6px radius, and a 16px
+/// rather than 12px gap between children).
 fn card_group_box(cx: &App) -> GroupBox {
     let theme = cx.global::<FullTimeTheme>();
     let mut content_style = div().bg(theme.colors.surface)
@@ -307,7 +307,7 @@ fn render_matchday_fixture(i: u8) -> impl IntoElement {
          .child(render_match_status(status, label))
 }
 
-/// Renders a match status indicator via `gpui_component::tag::Tag`,
+/// Renders a match status indicator via `gpui_kit::component::tag::Tag`,
 /// mapping `MatchStatus` to the `Tag` variant whose theme color matches its
 /// previous hand-rolled color: `Live` used the theme's accent (now
 /// `Danger`, since `Live` reads as this app's "urgent" state), `FullTime`
@@ -326,12 +326,12 @@ fn render_match_status(status: MatchStatus, label: impl Into<SharedString>) -> A
                         .px(px(8.0))
                         .py(px(2.0))
                         .text_size(px(11.0))
-                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                         .child(label.into());
 
     if status == MatchStatus::Live {
         tag.with_animation("live-status-pulse",
-                           gpui::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
+                           gpui_kit::Animation::new(std::time::Duration::from_millis(1600)).repeat(),
                            |this, delta| {
                                let opacity =
                                    1.0 - (delta * std::f32::consts::PI).sin().abs() * 0.65;
@@ -346,7 +346,7 @@ fn render_match_status(status: MatchStatus, label: impl Into<SharedString>) -> A
 
 fn render_top_scorers(colors: &ColorTokens, cx: &App) -> impl IntoElement {
     card_group_box(cx).child(div().text_size(px(14.5))
-                                  .font_weight(gpui::FontWeight::BOLD)
+                                  .font_weight(gpui_kit::FontWeight::BOLD)
                                   .child("Top Scorers"))
                       .children((1..=5).map(|i| render_top_scorer_row(colors, i)))
 }

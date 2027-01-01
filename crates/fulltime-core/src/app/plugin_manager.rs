@@ -11,7 +11,7 @@ use fulltime_ui::ui::plugin_manager::{
     CompetitionSummary, LeagueSummary, PluginManager, PluginManagerHandle, PluginSummary,
     StandingsRowSnapshot, StandingsSnapshot,
 };
-use gpui::App;
+use gpui_kit::App;
 
 use crate::plugin_host::PluginHost;
 use crate::plugin_host::registry::PluginRegistry;

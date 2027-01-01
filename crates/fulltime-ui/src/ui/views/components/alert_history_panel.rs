@@ -1,8 +1,8 @@
 //! Alert history panel: the popover anchored to the status bar's alerts
 //! button, listing only `Failed` activity entries newest first.
 
-use gpui::prelude::*;
-use gpui::{div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;

@@ -1,8 +1,8 @@
 //! Activity panel: the popover anchored to the status bar's activity
 //! button, listing the activity log newest first.
 
-use gpui::prelude::*;
-use gpui::{div, px};
+use gpui_kit::prelude::*;
+use gpui_kit::{div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;

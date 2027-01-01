@@ -4,7 +4,7 @@
 //! migration and kept custom: `small_caps_text` is a string transform, not
 //! a render function, so it isn't a "UI component" this migration covers.
 
-use gpui::SharedString;
+use gpui_kit::SharedString;
 
 /// Uppercases a field/section label.
 ///

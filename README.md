@@ -4,14 +4,14 @@ A native desktop app for Bundesliga football league tables and scores, built wit
 
 ## Stack
 
-- **UI**: [GPUI](https://github.com/zed-industries/zed) + [gpui-component](https://github.com/longbridge/gpui-component), in `crates/fulltime-ui`
+- **UI**: [GPUI](https://github.com/zed-industries/zed) + [gpui-component](https://github.com/longbridge/gpui-component), via [`gpui-kit`](https://crates.io/crates/gpui-kit), in `crates/fulltime-ui`
 - **App shell**: `crates/fulltime-core` — window/menu bootstrap, logging, the `FullTime` binary
 - **Data**: [OpenLigaDB](https://www.openligadb.de/) REST API (planned; not yet wired into the UI)
 - **i18n**: `rust-i18n`, locale catalogs under `crates/fulltime-ui/i18n/`
 
 ## Development
 
-**Prerequisites**: Rust 1.95 (see `rust-toolchain.toml`)
+**Prerequisites**: Rust 1.100 (see `rust-toolchain.toml`)
 
 ```bash
 # Run the app

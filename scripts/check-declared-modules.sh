@@ -48,7 +48,7 @@ while IFS= read -r file; do
         owner="$dir/main.rs"
     elif [ -f "${file%%/src/*}/src/lib.rs" ]; then
         # Inline `mod a { mod b; }` blocks in the crate root (fulltime-ui).
-        # ponytail: matches by name anywhere in lib.rs, not by inline path.
+        # caveat: matches by name anywhere in lib.rs, not by inline path.
         owner="${file%%/src/*}/src/lib.rs"
     else
         printf '%s: no module could own this file (no mod.rs, %s.rs, lib.rs or main.rs)\n' \

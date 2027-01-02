@@ -12,19 +12,15 @@ use gpui_kit::{AnyElement, App, Context, Hsla, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme, ZoneColors, zone_colors};
-use crate::ui::app_state::{AppScreen, MatchStatus};
+use crate::ui::app_state::AppScreen;
 use crate::ui::plugin_manager::{FixtureSnapshot, StandingsRowSnapshot};
-use crate::ui::views::competition_data::{
-    CompetitionData, matchday_rail_fixtures, team_recent_form,
-};
-use crate::ui::views::components::fixture::{render_fixture_row, render_match_status, team_avatar};
+use crate::ui::views::competition_data::{CompetitionData, team_recent_form};
+use crate::ui::views::components::fixture::team_avatar;
 use crate::ui::views::components::form_dots::{FormResult, render_form_dots};
 use crate::ui::views::components::hero::render_hero;
 use crate::ui::views::components::legend::render_legend_item;
+use crate::ui::views::components::matchday_rail::render_matchday_rail;
 use crate::ui::views::root_view::RootView;
-
-/// Fixtures listed in the matchday rail.
-const RAIL_FIXTURE_LIMIT: usize = 4;
 
 /// One rendered standings row, from either the mockup table or a real
 /// [`StandingsRowSnapshot`].
@@ -128,10 +124,9 @@ fn placeholder_table() -> Vec<DisplayRow> {
 const STANDINGS_HEADERS: &[&str] =
     &["#", "Club", "P", "W", "D", "L", "GF", "GA", "GD", "Pts", "Form"];
 
-/// Renders the Standings screen (the matchday stepper/season pill are static
-/// placeholders).
+/// Renders the Standings screen. `matchday` is the stepper's selection.
 pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
-                               cx: &mut Context<RootView>)
+                               matchday: Option<usize>, cx: &mut Context<RootView>)
                                -> AnyElement {
     let zones = zone_colors(cx.global::<FullTimeTheme>().key);
 
@@ -178,7 +173,7 @@ pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
                                  .gap(px(20.0))
                                  .w(px(300.0))
                                  .flex_none()
-                                 .child(render_matchday_rail(colors, &data.matches, cx))
+                                 .child(render_matchday_rail(colors, &data.matches, matchday, cx))
                                  .child(render_top_scorers(colors, cx))))
          .into_any_element()
 }
@@ -291,43 +286,13 @@ fn club_cell(colors: &ColorTokens, bg: Hsla, ix: usize, row: &DisplayRow,
          .into_any_element()
 }
 
-fn render_matchday_rail(colors: &ColorTokens, matches: &[FixtureSnapshot],
-                        cx: &mut Context<RootView>)
-                        -> impl IntoElement + use<> {
-    let fixtures: Vec<AnyElement> = if matches.is_empty() {
-        (1..=4).map(placeholder_fixture).collect()
-    }
-    else {
-        matchday_rail_fixtures(matches, RAIL_FIXTURE_LIMIT).into_iter()
-                                                           .map(|f| {
-                                                               render_fixture_row(colors, "rail",
-                                                                                  f, cx)
-                                                           })
-                                                           .collect()
-    };
-    let schedule_link = div().id("full-schedule")
-                             .cursor_pointer()
-                             .text_size(px(12.0))
-                             .text_color(colors.accent)
-                             .child(t!("standings.full_schedule").to_string())
-                             .on_click(cx.listener(|this, _event, _window, cx| {
-                                             this.set_screen(AppScreen::History, cx);
-                                         }));
-
-    card_group_box(cx).child(div().text_size(px(14.5))
-                                  .font_weight(gpui_kit::FontWeight::BOLD)
-                                  .child(t!("standings.matchday").to_string()))
-                      .children(fixtures)
-                      .child(schedule_link)
-}
-
 /// Bordered, rounded card container via
 /// `gpui_kit::component::group_box::GroupBox`, overriding its content
 /// background/radius/gap defaults to match this app's `surface`/`radius.base`
 /// tokens and `px(12.0)` child gap (`GroupBox::Outline` gives a matching 1px
 /// border and `px(16.0)` padding, but no background, a 6px radius, and a 16px
 /// rather than 12px gap between children).
-fn card_group_box(cx: &App) -> GroupBox {
+pub fn card_group_box(cx: &App) -> GroupBox {
     let theme = cx.global::<FullTimeTheme>();
     let mut content_style = div().bg(theme.colors.surface)
                                  .rounded(theme.radius.base)
@@ -335,22 +300,6 @@ fn card_group_box(cx: &App) -> GroupBox {
 
     GroupBox::new().outline()
                    .content_style(content_style.style().clone())
-}
-
-fn placeholder_fixture(i: u8) -> AnyElement {
-    let (status, label) = match i {
-        1 => (MatchStatus::Live, t!("fixture.live").to_string()),
-        2 => (MatchStatus::FullTime, t!("fixture.full_time").to_string()),
-        _ => (MatchStatus::Scheduled, "20:30".to_owned()),
-    };
-
-    div().flex()
-         .items_center()
-         .justify_between()
-         .py(px(6.0))
-         .child(div().text_size(px(12.0)).child(format!("Fixture {i}")))
-         .child(render_match_status(status, label))
-         .into_any_element()
 }
 
 fn render_top_scorers(colors: &ColorTokens, cx: &App) -> impl IntoElement + use<> {

@@ -18,6 +18,11 @@ status_bar:
   plugins_tooltip: Plugins
   activity_tooltip: Activity
   alerts_tooltip: Alerts
+  loading: Loading competition data…
+  live_data: Showing plugin data
+  live_data_competition: "Showing plugin data for %{competition}"
+loading:
+  competition: Loading competition data…
 activity:
   loading_competition: Loading competition data
   competition_load_failed: Could not load the standings.
@@ -62,6 +67,9 @@ standings:
   no_league: No league selected
   clubs: "%{count} clubs"
   matchday: Matchday
+  previous_matchday: Previous matchday
+  next_matchday: Next matchday
+  current_matchday: Current
   full_schedule: Full schedule →
   top_scorers: Top Scorers
   goals: "%{count} goals"

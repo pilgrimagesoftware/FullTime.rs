@@ -16,19 +16,38 @@ use rust_i18n::t;
 use crate::data::theme::ColorTokens;
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::AppScreen;
+use crate::ui::views::competition_data::CompetitionData;
 use crate::ui::views::components::activity_panel::render_activity_panel;
 use crate::ui::views::components::alert_history_panel::render_alert_history_panel;
 use crate::ui::views::root_view::RootView;
 
-/// Renders the footer row: disclaimer on the left, utility buttons on the
+/// The footer's left text: loading, live-data attribution, or the prototype
+/// disclaimer while only placeholder data is shown.
+pub fn footer_text(data: &CompetitionData, is_loading: bool) -> String {
+    if is_loading {
+        t!("status_bar.loading").to_string()
+    }
+    else if data.standings.is_none() && data.matches.is_empty() {
+        t!("status_bar.disclaimer").to_string()
+    }
+    else if data.name().is_empty() {
+        t!("status_bar.live_data").to_string()
+    }
+    else {
+        t!("status_bar.live_data_competition",
+           competition = data.name()).to_string()
+    }
+}
+
+/// Renders the footer row: `text` on the left, utility buttons on the
 /// right. `active_screen` is only used to highlight the Plugins button
 /// while that screen is open.
-pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen,
+pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen, text: String,
                          cx: &mut Context<RootView>)
                          -> impl IntoElement {
-    let disclaimer = div().text_size(px(11.0))
-                          .text_color(colors.text_tertiary)
-                          .child(t!("status_bar.disclaimer").to_string());
+    let footer = div().text_size(px(11.0))
+                      .text_color(colors.text_tertiary)
+                      .child(text);
 
     let plugins_button =
         Button::new("status-bar-plugins").ghost()
@@ -58,7 +77,7 @@ pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen,
 
     StatusBar::new().flex_none()
                     .px(px(12.0))
-                    .left(disclaimer)
+                    .left(footer)
                     .right(utility_buttons)
 }
 
@@ -124,5 +143,27 @@ fn render_alerts_button(colors: &ColorTokens, has_unread: bool) -> impl IntoElem
     }
     else {
         popover.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pretty_assertions::assert_eq;
+
+    use super::*;
+    use crate::ui::plugin_manager::StandingsSnapshot;
+
+    #[test]
+    fn footer_reflects_loading_live_and_placeholder_data() {
+        let empty = CompetitionData::default();
+        let live = CompetitionData { standings: Some(StandingsSnapshot { competition_name:
+                                                                             "Liga".to_owned(),
+                                                                         rows:             Vec::new(), }),
+                                     matches:   Vec::new(), };
+
+        assert_eq!(footer_text(&empty, true), t!("status_bar.loading"));
+        assert_eq!(footer_text(&empty, false), t!("status_bar.disclaimer"));
+        assert_eq!(footer_text(&live, false),
+                   t!("status_bar.live_data_competition", competition = "Liga"));
     }
 }

@@ -31,6 +31,7 @@ impl RootView {
         // Selections and open rows refer to the previous competition.
         self.selected_team_id = None;
         self.selected_fixture_id = None;
+        self.selected_matchday_index = None;
         self.history_open_rows.clear();
         cx.notify();
 

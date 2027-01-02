@@ -25,18 +25,21 @@ use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::{AppScreen, MatchTab};
 use crate::ui::plugin_manager::PluginManagerHandle;
-use crate::ui::views::competition_data::CompetitionData;
+use crate::ui::views::competition_data::{
+    CompetitionData, effective_matchday_index, group_matchdays,
+};
 use crate::ui::views::components::league_selector::{
     CompetitionComboboxState, CompetitionItem, LeagueComboboxState, LeagueItem, competition_index,
     league_index, render_league_selector,
 };
+use crate::ui::views::components::loading::render_loading_screen;
 use crate::ui::views::header::render_header;
 use crate::ui::views::history::render_history_screen;
 use crate::ui::views::match_view::render_match_screen;
 use crate::ui::views::player::render_player_screen;
 use crate::ui::views::plugins::render_plugins_screen;
 use crate::ui::views::standings::render_standings_screen;
-use crate::ui::views::status_bar::render_status_bar;
+use crate::ui::views::status_bar::{footer_text, render_status_bar};
 use crate::ui::views::team::render_team_screen;
 
 /// Top-level GPUI view for the FullTime main window.
@@ -65,6 +68,8 @@ pub struct RootView {
     selected_team_id:                   Option<String>,
     /// Fixture shown on the Match screen; `None` means the default pick.
     selected_fixture_id:                Option<String>,
+    /// Matchday picked in the Standings stepper; `None` means the default one.
+    selected_matchday_index:            Option<usize>,
     league_combobox:                    Entity<LeagueComboboxState>,
     competition_combobox:               Entity<CompetitionComboboxState>,
     /// Set once at construction if the plugin host is unavailable or no
@@ -155,6 +160,7 @@ impl RootView {
                               is_loading: false,
                               selected_team_id: None,
                               selected_fixture_id: None,
+                              selected_matchday_index: None,
                               league_combobox,
                               competition_combobox,
                               league_selector_fallback,
@@ -258,6 +264,25 @@ impl RootView {
         self.set_screen(AppScreen::Match, cx);
     }
 
+    /// Moves the Standings stepper `delta` matchdays, stopping at the first
+    /// and last.
+    pub fn step_matchday(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let groups = group_matchdays(&self.competition_data.matches);
+        let Some(current) = effective_matchday_index(&groups, self.selected_matchday_index)
+        else {
+            return;
+        };
+        let next = current.saturating_add_signed(delta);
+        self.selected_matchday_index = effective_matchday_index(&groups, Some(next));
+        cx.notify();
+    }
+
+    /// Returns the Standings stepper to the default matchday.
+    pub fn reset_matchday(&mut self, cx: &mut Context<Self>) {
+        self.selected_matchday_index = None;
+        cx.notify();
+    }
+
     pub fn set_match_tab(&mut self, tab: MatchTab, cx: &mut Context<Self>) {
         self.active_match_tab = tab;
         cx.notify();
@@ -296,6 +321,8 @@ impl Render for RootView {
         let data = Rc::clone(&self.competition_data);
         let team_id = self.selected_team_id.clone();
         let fixture_id = self.selected_fixture_id.clone();
+        let matchday = self.selected_matchday_index;
+        let is_loading = self.is_loading;
         let show_competition = self.selected_plugin_id.is_some();
 
         div().flex()
@@ -317,8 +344,17 @@ impl Render for RootView {
                          .p(px(20.0))
                          .gap(px(20.0))
                          .child(match active_screen {
+                                    // Player and Plugins don't use competition data.
+                                    AppScreen::Standings
+                                    | AppScreen::Match
+                                    | AppScreen::History
+                                    | AppScreen::Team
+                                        if is_loading =>
+                                    {
+                                        render_loading_screen(&colors, active_screen, cx)
+                                    }
                                     AppScreen::Standings => {
-                                        render_standings_screen(&colors, &data, cx)
+                                        render_standings_screen(&colors, &data, matchday, cx)
                                     }
                                     AppScreen::Match => render_match_screen(&colors,
                                                                             &data,
@@ -339,6 +375,6 @@ impl Render for RootView {
                                         render_plugins_screen(&colors, cx).into_any_element()
                                     }
                                 }))
-             .child(render_status_bar(&colors, active_screen, cx))
+             .child(render_status_bar(&colors, active_screen, footer_text(&data, is_loading), cx))
     }
 }

@@ -142,24 +142,27 @@ pub fn pick_default_fixture(matches: &[FixtureSnapshot]) -> Option<&FixtureSnaps
            .or_else(|| matches.first())
 }
 
-/// Live then upcoming fixtures; once none remain, the latest played matchday.
-pub fn matchday_rail_fixtures(matches: &[FixtureSnapshot], limit: usize) -> Vec<&FixtureSnapshot> {
-    let with = |status| matches.iter().filter(move |f| f.status == status);
-    let current: Vec<&FixtureSnapshot> =
-        with(FixtureStatusSnapshot::Live).chain(with(FixtureStatusSnapshot::Scheduled))
-                                         .take(limit)
-                                         .collect();
-    if !current.is_empty() {
-        return current;
-    }
+/// Index of the matchday to show by default: the first with a live or
+/// scheduled match, else the last.
+pub fn default_matchday_index(groups: &[MatchdayGroup<'_>]) -> Option<usize> {
+    use FixtureStatusSnapshot::{Live, Scheduled};
 
-    let latest = with(FixtureStatusSnapshot::Finished).next_back()
-                                                      .or_else(|| matches.last())
-                                                      .map(group_label);
-    matches.iter()
-           .filter(|f| Some(group_label(f)) == latest)
-           .take(limit)
-           .collect()
+    groups.iter()
+          .position(|group| {
+              group.fixtures
+                   .iter()
+                   .any(|f| matches!(f.status, Live | Scheduled))
+          })
+          .or_else(|| groups.len().checked_sub(1))
+}
+
+/// `selected` clamped to the available matchdays, or the default matchday
+/// without a selection.
+pub fn effective_matchday_index(groups: &[MatchdayGroup<'_>], selected: Option<usize>)
+                                -> Option<usize> {
+    let last = groups.len().checked_sub(1)?;
+    selected.map_or_else(|| default_matchday_index(groups),
+                         |index| Some(index.min(last)))
 }
 
 #[cfg(test)]
@@ -268,19 +271,30 @@ mod tests {
     }
 
     #[test]
-    fn rail_shows_live_then_upcoming_up_to_the_limit() {
-        let matches = vec![fixture(1, Scheduled, None),
-                           fixture(2, Live, None),
-                           fixture(3, Scheduled, None)];
+    fn default_matchday_is_the_first_unfinished_else_the_last() {
+        let cases = [(vec![], None),
+                     (vec![Finished, Finished, Finished, Live, Scheduled, Scheduled], Some(1)),
+                     (vec![Finished, Finished, Scheduled, Scheduled], Some(1)),
+                     (vec![Finished, Finished, Finished, Finished], Some(1))];
 
-        assert_eq!(ids(&matchday_rail_fixtures(&matches, 2)), ["m2", "m1"]);
+        for (statuses, expected) in cases {
+            let matches: Vec<_> = statuses.into_iter()
+                                          .zip(1..)
+                                          .map(|(status, day)| fixture(day, status, None))
+                                          .collect();
+            assert_eq!(default_matchday_index(&group_matchdays(&matches)), expected);
+        }
     }
 
     #[test]
-    fn rail_shows_the_latest_matchday_once_the_season_is_over() {
-        let matches: Vec<_> = (1..=4).map(|day| fixture(day, Finished, None)).collect();
+    fn selected_matchday_is_clamped_to_the_available_ones() {
+        let matches: Vec<_> = (1..=6).map(|day| fixture(day, Scheduled, None)).collect();
+        let groups = group_matchdays(&matches);
 
-        assert_eq!(ids(&matchday_rail_fixtures(&matches, 4)), ["m3", "m4"]);
+        assert_eq!(effective_matchday_index(&groups, None), Some(0));
+        assert_eq!(effective_matchday_index(&groups, Some(2)), Some(2));
+        assert_eq!(effective_matchday_index(&groups, Some(9)), Some(2));
+        assert_eq!(effective_matchday_index(&[], Some(9)), None);
     }
 
     #[test]

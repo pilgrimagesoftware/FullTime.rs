@@ -12,6 +12,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gpui_kit::Global;
+use rust_i18n::t;
 
 /// A plugin as the Plugins screen displays it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,18 +132,55 @@ pub trait PluginManager: Send + 'static {
     fn competitions(&mut self, plugin_id: &str) -> Vec<CompetitionSummary>;
 
     /// Fetches `competition_id`'s standings table from `plugin_id`, live.
-    /// `None` if the plugin isn't loaded or the fetch fails — the Standings
-    /// screen falls back to its mockup layout in that case.
-    fn fetch_standings(&mut self, plugin_id: &str, competition_id: &str)
-                       -> Option<StandingsSnapshot>;
-
-    /// Fetches `competition_id`'s fixtures, live. Empty if the plugin isn't
-    /// loaded or the fetch fails.
-    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot>;
-
-    /// Fetches `competition_id`'s completed fixtures, live. Empty if the
+    ///
+    /// # Errors
+    /// Returns a user-safe message (see [`FetchFailure::message`]) if the
     /// plugin isn't loaded or the fetch fails.
-    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot>;
+    fn fetch_standings(&mut self, plugin_id: &str, competition_id: &str)
+                       -> Result<StandingsSnapshot, String>;
+
+    /// Fetches `competition_id`'s fixtures, live.
+    ///
+    /// # Errors
+    /// As for [`Self::fetch_standings`].
+    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str)
+                      -> Result<Vec<FixtureSnapshot>, String>;
+
+    /// Fetches `competition_id`'s completed fixtures, live.
+    ///
+    /// # Errors
+    /// As for [`Self::fetch_standings`].
+    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str)
+                     -> Result<Vec<FixtureSnapshot>, String>;
+}
+
+/// Why a fetch failed, reduced to what's safe and useful to show a user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchFailure {
+    /// The plugin is disabled or never loaded.
+    NotLoaded,
+    /// The data source couldn't be reached.
+    Network,
+    /// The data source is throttling requests.
+    RateLimited,
+    /// The data source returned something the plugin couldn't read.
+    BadData,
+    /// The plugin or host failed.
+    Internal,
+}
+
+impl FetchFailure {
+    /// The localized message shown for this failure.
+    pub fn message(self) -> String {
+        let key = match self {
+            Self::NotLoaded => "fetch_error.not_loaded",
+            Self::Network => "fetch_error.network",
+            Self::RateLimited => "fetch_error.rate_limited",
+            Self::BadData => "fetch_error.bad_data",
+            Self::Internal => "fetch_error.internal",
+        };
+        t!(key).to_string()
+    }
 }
 
 /// A [`PluginManager`] shared between the UI thread and background fetches.

@@ -128,6 +128,15 @@ impl ActivityController {
         cx.notify();
     }
 
+    /// Drops every `Failed` entry and the unread indicator; in-progress and
+    /// completed entries stay.
+    pub fn clear_alerts(&mut self, cx: &mut Context<Self>) {
+        self.entries
+            .retain(|entry| !matches!(entry.status, Status::Failed(_)));
+        self.has_unread_alert = false;
+        cx.notify();
+    }
+
     pub fn activity_snapshot(&self) -> ActivitySnapshot {
         let in_progress_count = self.entries
                                     .iter()
@@ -233,6 +242,23 @@ mod tests {
         assert!(!controller.read_with(cx, |controller, _| {
                                controller.alert_history_snapshot().has_unread
                            }));
+    }
+
+    #[gpui_kit::test]
+    fn clearing_alerts_removes_only_failed_entries(cx: &mut TestAppContext) {
+        let controller = cx.new(|_| ActivityController::new());
+        controller.update(cx, |controller, cx| {
+                      controller.record("ok", Status::Complete, cx);
+                      controller.record("bad", Status::Failed("boom".into()), cx);
+                      controller.start("running", cx);
+                      controller.clear_alerts(cx);
+                  });
+
+        let alerts = controller.read_with(cx, |c, _| c.alert_history_snapshot());
+        let activity = controller.read_with(cx, |c, _| c.activity_snapshot());
+        assert!(alerts.entries.is_empty() && !alerts.has_unread);
+        let labels: Vec<_> = activity.entries.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["running", "ok"]);
     }
 
     #[gpui_kit::test]

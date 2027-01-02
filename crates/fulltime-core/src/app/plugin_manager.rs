@@ -8,13 +8,14 @@ use std::path::PathBuf;
 
 use fulltime_ui::ui::activity::{ActivityControllerHandle, Status};
 use fulltime_ui::ui::plugin_manager::{
-    CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
-    PluginManagerHandle, PluginSummary, ScoreSnapshot, StandingsRowSnapshot, StandingsSnapshot,
+    CompetitionSummary, FetchFailure, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary,
+    PluginManager, PluginManagerHandle, PluginSummary, ScoreSnapshot, StandingsRowSnapshot,
+    StandingsSnapshot,
 };
 use gpui_kit::App;
 
 use crate::plugin_host::registry::PluginRegistry;
-use crate::plugin_host::{Fixture, FixtureStatus, PluginHost, PluginHostError};
+use crate::plugin_host::{Fixture, FixtureStatus, PluginHost, PluginHostError, ProviderError};
 
 /// Records `label`/`status` into the activity log, if the controller is
 /// installed (see `fulltime_ui::ui::activity::install`, called before
@@ -29,17 +30,31 @@ fn record_activity(cx: &mut App, label: impl Into<String>, status: Status) {
     entity.update(cx, |controller, cx| controller.record(label, status, cx));
 }
 
-/// Unwraps a fixture fetch into UI snapshots, logging a failure.
-fn fixture_snapshots(result: Result<Vec<Fixture>, PluginHostError>, plugin_id: &str,
-                     competition_id: &str)
-                     -> Vec<FixtureSnapshot> {
-    match result {
-        Ok(fixtures) => fixtures.into_iter().map(fixture_snapshot).collect(),
-        Err(error) => {
-            tracing::warn!(%plugin_id, %competition_id, %error, "failed to fetch fixtures");
-            Vec::new()
-        }
+/// Reduces a host error to a user-safe category; the detail is only logged.
+fn fetch_failure(error: &PluginHostError) -> FetchFailure {
+    match error {
+        PluginHostError::NotLoaded { .. } => FetchFailure::NotLoaded,
+        PluginHostError::ProviderError { source, .. } => match source {
+            ProviderError::NetworkFailure(_) => FetchFailure::Network,
+            ProviderError::RateLimited(_) => FetchFailure::RateLimited,
+            ProviderError::SchemaMappingFailure(_) => FetchFailure::BadData,
+        },
+        _ => FetchFailure::Internal,
     }
+}
+
+/// Logs a failed fetch and returns the message to show for it.
+fn report(error: &PluginHostError, what: &str, plugin_id: &str, competition_id: &str) -> String {
+    tracing::warn!(%plugin_id, %competition_id, %error, "failed to fetch {what}");
+    fetch_failure(error).message()
+}
+
+/// Converts a fixture fetch into UI snapshots.
+fn fixture_snapshots(result: Result<Vec<Fixture>, PluginHostError>, what: &str, plugin_id: &str,
+                     competition_id: &str)
+                     -> Result<Vec<FixtureSnapshot>, String> {
+    result.map(|fixtures| fixtures.into_iter().map(fixture_snapshot).collect())
+          .map_err(|error| report(&error, what, plugin_id, competition_id))
 }
 
 fn fixture_snapshot(fixture: Fixture) -> FixtureSnapshot {
@@ -138,14 +153,11 @@ impl PluginManager for FulltimePluginManager {
     }
 
     fn fetch_standings(&mut self, plugin_id: &str, competition_id: &str)
-                       -> Option<StandingsSnapshot> {
-        let standings = match self.host.fetch_standings(plugin_id, competition_id) {
-            Ok(standings) => standings,
-            Err(error) => {
-                tracing::warn!(%plugin_id, %competition_id, %error, "failed to fetch standings");
-                return None;
-            }
-        };
+                       -> Result<StandingsSnapshot, String> {
+        let standings =
+            self.host
+                .fetch_standings(plugin_id, competition_id)
+                .map_err(|error| report(&error, "standings", plugin_id, competition_id))?;
 
         let rows = standings.groups
                             .into_iter()
@@ -169,18 +181,20 @@ impl PluginManager for FulltimePluginManager {
                                    .map(|competition| competition.name)
                                    .unwrap_or_default();
 
-        Some(StandingsSnapshot { competition_name,
-                                 rows })
+        Ok(StandingsSnapshot { competition_name,
+                               rows })
     }
 
-    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot> {
+    fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str)
+                      -> Result<Vec<FixtureSnapshot>, String> {
         let result = self.host.fetch_fixtures(plugin_id, competition_id);
-        fixture_snapshots(result, plugin_id, competition_id)
+        fixture_snapshots(result, "fixtures", plugin_id, competition_id)
     }
 
-    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot> {
+    fn fetch_results(&mut self, plugin_id: &str, competition_id: &str)
+                     -> Result<Vec<FixtureSnapshot>, String> {
         let result = self.host.fetch_results(plugin_id, competition_id);
-        fixture_snapshots(result, plugin_id, competition_id)
+        fixture_snapshots(result, "results", plugin_id, competition_id)
     }
 }
 
@@ -247,4 +261,20 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
     }
 
     Ok(PluginManagerHandle::new(FulltimePluginManager { host, registry }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_errors_reduce_to_user_safe_categories() {
+        let not_loaded = PluginHostError::NotLoaded { plugin_id: "secret-id".into(), };
+        let trap = PluginHostError::Call { plugin_id: "secret-id".into(),
+                                           source:    anyhow::anyhow!("wasm backtrace"), };
+
+        assert_eq!(fetch_failure(&not_loaded), FetchFailure::NotLoaded);
+        assert_eq!(fetch_failure(&trap), FetchFailure::Internal);
+        assert!(!fetch_failure(&trap).message().contains("backtrace"));
+    }
 }

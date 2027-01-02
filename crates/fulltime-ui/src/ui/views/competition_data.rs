@@ -142,17 +142,32 @@ pub fn pick_default_fixture(matches: &[FixtureSnapshot]) -> Option<&FixtureSnaps
            .or_else(|| matches.first())
 }
 
-/// Index of the matchday to show by default: the first with a live or
-/// scheduled match, else the last.
+/// Index of the matchday to show by default: a live one, else the first with
+/// a scheduled match after the last fully finished one (so a rescheduled early
+/// game doesn't win), else the first with a scheduled match, else the last.
 pub fn default_matchday_index(groups: &[MatchdayGroup<'_>]) -> Option<usize> {
-    use FixtureStatusSnapshot::{Live, Scheduled};
+    use FixtureStatusSnapshot::{Cancelled, Finished, Live, Scheduled};
+
+    let has = |group: &MatchdayGroup<'_>, status| group.fixtures.iter().any(|f| f.status == status);
+    let is_done = |group: &MatchdayGroup<'_>| {
+        group.fixtures
+             .iter()
+             .all(|f| matches!(f.status, Finished | Cancelled))
+    };
+    let after_done = groups.iter()
+                           .rposition(is_done)
+                           .map_or(0, |index| index + 1);
+    let next_scheduled = || {
+        groups.iter()
+              .skip(after_done)
+              .position(|group| has(group, Scheduled))
+              .map(|index| index + after_done)
+    };
 
     groups.iter()
-          .position(|group| {
-              group.fixtures
-                   .iter()
-                   .any(|f| matches!(f.status, Live | Scheduled))
-          })
+          .position(|group| has(group, Live))
+          .or_else(next_scheduled)
+          .or_else(|| groups.iter().position(|group| has(group, Scheduled)))
           .or_else(|| groups.len().checked_sub(1))
 }
 
@@ -284,6 +299,27 @@ mod tests {
                                           .collect();
             assert_eq!(default_matchday_index(&group_matchdays(&matches)), expected);
         }
+    }
+
+    #[test]
+    fn rescheduled_early_match_does_not_hijack_the_default_matchday() {
+        // Two fixtures per matchday; matchday 3 still has one game to play.
+        let season = |current| {
+            let matches: Vec<_> = (1..=40).map(|day| {
+                                              let status = match day {
+                                                  5 => Scheduled,
+                                                  35 => current,
+                                                  36.. => Scheduled,
+                                                  _ => Finished,
+                                              };
+                                              fixture(day, status, None)
+                                          })
+                                          .collect();
+            default_matchday_index(&group_matchdays(&matches))
+        };
+
+        assert_eq!(season(Live), Some(17));
+        assert_eq!(season(Scheduled), Some(17));
     }
 
     #[test]

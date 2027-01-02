@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use fulltime_ui::ui::activity::{ActivityControllerHandle, Status};
 use fulltime_ui::ui::plugin_manager::{
@@ -14,6 +15,7 @@ use fulltime_ui::ui::plugin_manager::{
 };
 use gpui_kit::App;
 
+use crate::plugin_host::auth::DefaultCredentialStore;
 use crate::plugin_host::registry::PluginRegistry;
 use crate::plugin_host::{Fixture, FixtureStatus, PluginHost, PluginHostError, ProviderError};
 
@@ -243,7 +245,8 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
     registry.discover_bundled();
     registry.discover_user_installed(&data_dir.join("plugins"));
 
-    let mut host = PluginHost::new()?;
+    let credentials = DefaultCredentialStore::new(DefaultCredentialStore::default_path());
+    let mut host = PluginHost::new()?.with_credentials(Arc::new(credentials));
     let failures = registry.load_enabled(&mut host);
     let failed_ids: HashSet<&str> = failures.iter().map(|(id, _)| id.as_str()).collect();
 

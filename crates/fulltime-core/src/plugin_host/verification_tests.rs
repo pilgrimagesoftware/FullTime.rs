@@ -22,7 +22,7 @@ pub(super) fn load_fixture(host: &mut PluginHost, id: &str, hosts: &[&str]) -> T
     let (_, wasm_path) = build_fixture()?;
     let manifest = format!(
                            "id = {id:?}\nname = \"Fixture\"\nversion = \"0.1.0\"\n\
-         schema_version = \"1.0\"\ninterface_version = \"2.0\"\nnetwork_hosts = {hosts:?}\n"
+         schema_version = \"2.0\"\ninterface_version = \"2.0\"\nnetwork_hosts = {hosts:?}\n"
     );
     host.load_from_source(id, &manifest, std::fs::read(wasm_path)?)?;
     Ok(())

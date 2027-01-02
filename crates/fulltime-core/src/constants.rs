@@ -19,6 +19,30 @@ pub const SENTRY_RELEASE_ENV: &str = "FULLTIME_SENTRY_RELEASE";
 #[cfg_attr(not(feature = "sentry"), allow(dead_code))]
 pub const SENTRY_DEFAULT_ENVIRONMENT: &str = "production";
 
+/// Bundle identifier, used to name the app's per-user directories.
+pub const APP_IDENTIFIER: &str = "com.pilgrimagesoftware.fulltime";
+/// Per-plugin credential map (`{ "<plugin id>": "<key>" }`) in the config
+/// directory.
+pub const CREDENTIALS_FILE: &str = "credentials.json";
+/// Prefix of the environment variable that overrides a plugin's stored
+/// credential.
+pub const PLUGIN_KEY_ENV_PREFIX: &str = "FULLTIME_PLUGIN_KEY_";
+/// Replaces a credential in any message a plugin can read.
+pub const REDACTED: &str = "[REDACTED]";
+/// Headers a plugin's `[auth]` may never set: framing, routing, connection and
+/// cookies.
+pub const FORBIDDEN_AUTH_HEADERS: [&str; 11] = ["host",
+                                                "content-length",
+                                                "transfer-encoding",
+                                                "connection",
+                                                "keep-alive",
+                                                "proxy-connection",
+                                                "proxy-authorization",
+                                                "te",
+                                                "trailer",
+                                                "upgrade",
+                                                "cookie"];
+
 /// Redirect hops a plugin's `host.fetch` follows before failing.
 pub const MAX_REDIRECTS: usize = 10;
 /// Time a plugin's `host.fetch` may spend connecting.

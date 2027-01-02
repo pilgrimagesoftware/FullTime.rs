@@ -25,6 +25,7 @@ use wasmtime::component::ResourceTable;
 use wasmtime::{StoreLimits, StoreLimitsBuilder};
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 
+use super::auth::Auth;
 use super::bindings::fulltime::plugin_api::host::{Host, NetworkFailure};
 use super::dns::{PublicDnsResolver, is_public_ip};
 use crate::constants::{
@@ -42,6 +43,7 @@ use crate::constants::{
 pub(super) struct HostState {
     allowed_hosts:     Vec<String>,
     client:            reqwest::Client,
+    auth:              Auth,
     wasi_ctx:          WasiCtx,
     wasi_table:        ResourceTable,
     /// Memory, table, and instance caps for this call's store.
@@ -52,6 +54,7 @@ impl HostState {
     pub(super) fn new(allowed_hosts: Vec<String>, client: reqwest::Client) -> Self {
         Self { allowed_hosts,
                client,
+               auth: Auth::default(),
                wasi_ctx: WasiCtxBuilder::new().build(),
                wasi_table: ResourceTable::new(),
                limits: StoreLimitsBuilder::new().memory_size(MAX_PLUGIN_MEMORY_BYTES)
@@ -60,6 +63,38 @@ impl HostState {
                                                 .memories(MAX_PLUGIN_RESOURCES)
                                                 .tables(MAX_PLUGIN_RESOURCES)
                                                 .build() }
+    }
+
+    /// Sets the credential this call's fetches carry.
+    pub(super) fn with_auth(mut self, auth: Auth) -> Self {
+        self.auth = auth;
+        self
+    }
+
+    /// `host.fetch`, with failures not yet scrubbed of the credential.
+    async fn get(&mut self, url: &str) -> Result<Vec<u8>, String> {
+        let mut parsed = Url::parse(url).map_err(|err| format!("invalid URL {url:?}: {err}"))?;
+        check_url(&parsed, &self.allowed_hosts)?;
+        let header = self.auth.apply(&mut parsed)?;
+        check_url(&parsed, &self.allowed_hosts)?;
+
+        let mut request = self.client.get(parsed);
+        if let Some((name, value)) = header {
+            request = request.header(name, value);
+        }
+        let response =
+            request.send()
+                   .await
+                   .map_err(|err| format!("request to {url:?} failed: {}", describe(&err)))?;
+
+        if !response.status().is_success() {
+            return Err(format!("request to {url:?} returned non-success status {}",
+                               response.status()));
+        }
+
+        read_capped(response).await.map_err(|reason| {
+                                       format!("reading response body from {url:?} failed: {reason}")
+                                   })
     }
 }
 
@@ -84,14 +119,24 @@ pub(super) fn scoped_client_with_resolver(allowed_hosts: Vec<String>, request_ti
             Err(reason) => attempt.error(reason),
         }
     });
+    client_builder(request_timeout, resolver).redirect(policy)
+                                             .build()
+}
+
+/// The client for a plugin that authenticates by header: it follows no
+/// redirects, so the credential can't be forwarded to another hop.
+pub(super) fn header_auth_client(request_timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    client_builder(request_timeout, PublicDnsResolver::system()).redirect(Policy::none())
+                                                                .build()
+}
+
+fn client_builder(request_timeout: Duration, resolver: Arc<dyn Resolve>) -> reqwest::ClientBuilder {
     // A proxy would resolve names itself, bypassing the address filter.
-    reqwest::Client::builder().redirect(policy)
-                              .no_proxy()
+    reqwest::Client::builder().no_proxy()
                               .dns_resolver(Arc::new(PublicDnsResolver::new(resolver)))
                               .referer(false)
                               .connect_timeout(CONNECT_TIMEOUT)
                               .timeout(request_timeout)
-                              .build()
 }
 
 /// Whether a plugin may request `url`: a declared host, over `https`, and not a
@@ -150,24 +195,9 @@ impl WasiView for HostState {
 
 impl Host for HostState {
     async fn fetch(&mut self, url: String) -> Result<Vec<u8>, NetworkFailure> {
-        let parsed = Url::parse(&url).map_err(|err| NetworkFailure {
-            message: format!("invalid URL {url:?}: {err}"),
-        })?;
-        check_url(&parsed, &self.allowed_hosts).map_err(|message| NetworkFailure { message })?;
-
-        let response = self.client.get(parsed).send().await.map_err(|err| {
-                                                                NetworkFailure {
-            message: format!("request to {url:?} failed: {}", describe(&err)),
+        match self.get(&url).await {
+            Ok(body) => Ok(body),
+            Err(message) => Err(NetworkFailure { message: self.auth.scrub(&message), }),
         }
-                                                            })?;
-
-        if !response.status().is_success() {
-            return Err(NetworkFailure { message: format!("request to {url:?} returned non-success status {}",
-                                                         response.status()), });
-        }
-
-        read_capped(response).await.map_err(|reason| NetworkFailure {
-            message: format!("reading response body from {url:?} failed: {reason}"),
-        })
     }
 }

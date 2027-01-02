@@ -13,6 +13,8 @@ interface types {
         name: string,
         /// Short display name (e.g. for narrow UI columns).
         short-name: string,
+        /// URL of the club or national-team crest, if the upstream source provides one.
+        logo-url: option<string>,
     }
 
     /// A competition (league, cup, or tournament).

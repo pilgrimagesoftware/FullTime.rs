@@ -10,6 +10,9 @@
 //! `app::plugin_manager` (in `fulltime-core`) wires loading, discovery,
 //! enable/disable, and data fetching into the UI.
 
+pub mod auth;
+#[cfg(test)]
+mod auth_tests;
 mod bindings;
 mod bundled;
 mod dns;
@@ -29,14 +32,16 @@ mod verification_tests;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
+use auth::{Auth, CredentialStore, MemoryCredentialStore};
 use bindings::Plugin;
 pub use bindings::fulltime::plugin_api::errors::ProviderError;
 pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, FixtureStatus, Standings};
 pub use error::PluginHostError;
-use fulltime_plugin_api::{INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
-use host_impl::{HostState, scoped_client};
+use fulltime_plugin_api::{AuthKind, INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
+use host_impl::{HostState, header_auth_client, scoped_client};
 use tokio::task::AbortHandle;
 use tokio::time::MissedTickBehavior;
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -68,6 +73,8 @@ pub struct PluginHost {
     /// Advances the engine's epoch, which is what interrupts a looping plugin.
     ticker:       AbortHandle,
     call_timeout: Duration,
+    /// Where `[auth]` secrets come from. Plugins never see this.
+    credentials:  Arc<dyn CredentialStore>,
 }
 
 impl Drop for PluginHost {
@@ -77,7 +84,8 @@ impl Drop for PluginHost {
 }
 
 impl PluginHost {
-    /// Creates a new, empty plugin host.
+    /// Creates a new, empty plugin host with no credentials configured; see
+    /// [`with_credentials`](Self::with_credentials).
     ///
     /// # Errors
     /// Returns an error if the underlying `wasmtime` engine or the async
@@ -101,7 +109,15 @@ impl PluginHost {
                   runtime,
                   plugins: HashMap::new(),
                   ticker,
-                  call_timeout: PLUGIN_CALL_TIMEOUT })
+                  call_timeout: PLUGIN_CALL_TIMEOUT,
+                  credentials: Arc::new(MemoryCredentialStore::default()) })
+    }
+
+    /// Sets the store that plugins' `[auth]` credentials are read from.
+    #[must_use]
+    pub fn with_credentials(mut self, credentials: Arc<dyn CredentialStore>) -> Self {
+        self.credentials = credentials;
+        self
     }
 
     fn start_ticker(runtime: &tokio::runtime::Runtime, engine: Engine) -> AbortHandle {
@@ -212,10 +228,12 @@ impl PluginHost {
             }
                                                                      })?;
 
-        let client = scoped_client(manifest.network_hosts.clone(), REQUEST_TIMEOUT).map_err(|source| {
-                         PluginHostError::HttpClient { plugin_id: manifest.id.clone(),
-                                                       source }
-                     })?;
+        let client = match manifest.auth.as_ref().map(|auth| &auth.kind) {
+                         Some(AuthKind::Header { .. }) => header_auth_client(REQUEST_TIMEOUT),
+                         _ => scoped_client(manifest.network_hosts.clone(), REQUEST_TIMEOUT),
+                     }.map_err(|source| PluginHostError::HttpClient { plugin_id:
+                                                                          manifest.id.clone(),
+                                                                      source })?;
 
         self.plugins.insert(manifest.id.clone(),
                             LoadedPlugin { component,
@@ -348,8 +366,12 @@ impl PluginHost {
                          .ok_or_else(|| PluginHostError::NotLoaded { plugin_id:
                                                                          plugin_id.to_owned(), })?;
 
-        let host_state =
-            HostState::new(plugin.manifest.network_hosts.clone(), plugin.client.clone());
+        // Resolved per call, so a newly configured key needs no reload.
+        let auth = Auth::resolve(plugin.manifest.auth.as_ref(),
+                                 plugin_id,
+                                 self.credentials.as_ref());
+        let host_state = HostState::new(plugin.manifest.network_hosts.clone(),
+                                        plugin.client.clone()).with_auth(auth);
         let mut store = Store::new(&self.engine, host_state);
         store.limiter(|state| &mut state.limits);
         store.set_epoch_deadline(epoch_ticks(self.call_timeout));

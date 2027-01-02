@@ -63,7 +63,7 @@ fn serve(responses: Vec<String>) -> Result<(u16, Server), Box<dyn Error>> {
     Ok((port, server))
 }
 
-fn serve_once(response: String) -> Result<(u16, Server), Box<dyn Error>> {
+pub(super) fn serve_once(response: String) -> Result<(u16, Server), Box<dyn Error>> {
     serve(vec![response])
 }
 
@@ -71,7 +71,7 @@ fn ok_response() -> String {
     "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".to_owned()
 }
 
-fn redirect_to(location: &str) -> String {
+pub(super) fn redirect_to(location: &str) -> String {
     format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\
              Connection: close\r\n\r\n")
 }

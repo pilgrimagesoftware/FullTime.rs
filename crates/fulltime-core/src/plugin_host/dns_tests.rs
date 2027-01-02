@@ -6,22 +6,24 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use wasmtime::{Instance, Module};
 
 use super::bindings::fulltime::plugin_api::host::Host;
-use super::dns::is_public_ip;
+use super::dns::{PublicDnsResolver, is_public_ip};
 use super::host_impl::{HostState, scoped_client_with_resolver};
 use super::verification_tests::{
-    TestResult, assert_untouched, denial, load_fixture, untouched_listener,
+    TestResult, assert_untouched, denial, load_fixture, redirect_to, serve_once, untouched_listener,
 };
 use super::{PluginHost, PluginHostError};
+use crate::constants::{MAX_PLUGIN_RESOURCES, MAX_PLUGIN_TABLE_ELEMENTS};
 
-/// Answers every name with one fixed address.
-struct FixedResolver(IpAddr);
+/// Answers every name with the same fixed addresses.
+struct FixedResolver(Vec<IpAddr>);
 
 impl Resolve for FixedResolver {
     fn resolve(&self, _name: Name) -> Resolving {
-        let address = SocketAddr::new(self.0, 0);
-        Box::pin(async move { Ok(Box::new(std::iter::once(address)) as Addrs) })
+        let addresses: Vec<_> = self.0.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
+        Box::pin(async move { Ok(Box::new(addresses.into_iter()) as Addrs) })
     }
 }
 
@@ -106,7 +108,7 @@ fn rebound_dns_answers_are_rejected() -> TestResult {
                                                                .build()?;
 
     for address in ["127.0.0.1", "169.254.169.254"] {
-        let resolver = Arc::new(FixedResolver(address.parse()?));
+        let resolver = Arc::new(FixedResolver(vec![address.parse()?]));
         let client = scoped_client_with_resolver(hosts.clone(), Duration::from_secs(5), resolver)?;
         let mut state = HostState::new(hosts.clone(), client);
 
@@ -127,6 +129,89 @@ fn name_resolving_to_loopback_is_rejected() -> TestResult {
     let message = denial(&mut host, "fetch:https://localhost/")?;
 
     assert!(message.contains("non-public address"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn redirect_to_a_non_public_target_is_not_followed() -> TestResult {
+    let mut host = PluginHost::new()?;
+    load_fixture(&mut host,
+                 "fixture",
+                 &["127.0.0.1",
+                   "10.0.0.1",
+                   "169.254.169.254",
+                   "[::1]",
+                   "localhost"])?;
+
+    for target in ["https://10.0.0.1/",
+                   "https://169.254.169.254/latest/meta-data/",
+                   "https://[::1]/",
+                   "https://localhost/"]
+    {
+        let (port, server) = serve_once(redirect_to(target))?;
+
+        let message = denial(&mut host, &format!("fetch:http://127.0.0.1:{port}/"))?;
+
+        assert!(message.contains("non-public address"),
+                "{target}: {message}");
+        server.join().map_err(|_| "server panicked")??;
+    }
+    Ok(())
+}
+
+#[test]
+fn mixed_dns_answer_fails_closed() -> TestResult {
+    let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+    let resolve = |addresses: &[&str]| -> Result<_, Box<dyn Error>> {
+        let addresses = addresses.iter()
+                                 .map(|address| address.parse())
+                                 .collect::<Result<_, _>>()?;
+        let resolver = PublicDnsResolver::new(Arc::new(FixedResolver(addresses)));
+        Ok(runtime.block_on(resolver.resolve("mixed.invalid".parse()?)))
+    };
+
+    assert_eq!(resolve(&["1.1.1.1", "8.8.8.8"])?.map_err(|err| err.to_string())?
+                                                .count(),
+               2);
+    for mixed in [["1.1.1.1", "10.0.0.1"], ["10.0.0.1", "1.1.1.1"]] {
+        let message = resolve(&mixed)?.err()
+                                      .ok_or("the mixed answer was accepted")?
+                                      .to_string();
+        assert!(message.contains("non-public address 10.0.0.1"), "{message}");
+    }
+    Ok(())
+}
+
+/// Instantiates `wat` `copies` times in one store built as for a plugin call.
+fn instantiate_in_plugin_store(wat: &str, copies: usize) -> TestResult {
+    let mut host = PluginHost::new()?;
+    load_fixture(&mut host, "fixture", &[])?;
+    let (mut store, ..) = host.prepare("fixture")?;
+    let module = Module::new(&host.engine, wat)?;
+    for _ in 0..copies {
+        Instance::new(&mut store, &module, &[])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn store_limits_cap_tables_and_instances() -> TestResult {
+    let table = |elements: usize| format!("(module (table {elements} funcref))");
+    let tables = |count: usize| format!("(module {})", "(table 1 funcref)".repeat(count));
+
+    instantiate_in_plugin_store(&table(MAX_PLUGIN_TABLE_ELEMENTS), 1)?;
+    instantiate_in_plugin_store(&tables(MAX_PLUGIN_RESOURCES), 1)?;
+    instantiate_in_plugin_store("(module)", MAX_PLUGIN_RESOURCES)?;
+
+    for (wat, copies, expected) in
+        [(table(MAX_PLUGIN_TABLE_ELEMENTS + 1), 1, "table minimum size"),
+         (tables(MAX_PLUGIN_RESOURCES + 1), 1, "table count"),
+         ("(module)".to_owned(), MAX_PLUGIN_RESOURCES + 1, "instance count")]
+    {
+        let error = instantiate_in_plugin_store(&wat, copies).err()
+                                                             .ok_or(expected)?;
+        assert!(error.to_string().contains(expected), "{expected}: {error}");
+    }
     Ok(())
 }
 

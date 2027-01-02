@@ -63,3 +63,10 @@ pub const MAX_PLUGIN_MEMORY_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_PLUGIN_TABLE_ELEMENTS: usize = 10_000;
 /// Most instances, memories, and tables (each) one plugin call can create.
 pub const MAX_PLUGIN_RESOURCES: usize = 10;
+
+/// Base URL of the API queried for plugin releases.
+pub const GITHUB_API_BASE: &str = "https://api.github.com";
+/// `User-Agent` of update checks; GitHub rejects requests without one.
+pub const UPDATE_USER_AGENT: &str = concat!("FullTime/", env!("CARGO_PKG_VERSION"));
+/// Total time for one plugin update check.
+pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);

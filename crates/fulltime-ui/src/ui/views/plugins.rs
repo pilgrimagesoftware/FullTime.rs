@@ -8,6 +8,7 @@ use gpui_kit::component::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::component::switch::Switch;
+use gpui_kit::component::tag::Tag;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, SharedString, Window, div, px};
 use rust_i18n::t;
@@ -16,6 +17,9 @@ use crate::data::theme::{ColorTokens, FullTimeTheme};
 use crate::ui::activity::{ActivityControllerHandle, Status};
 use crate::ui::plugin_manager::{PluginManagerHandle, PluginSummary};
 use crate::ui::views::root_view::RootView;
+
+#[cfg(test)]
+mod tests;
 
 pub fn render_plugins_screen(colors: &ColorTokens, cx: &mut Context<RootView>) -> impl IntoElement {
     let title = div().flex()
@@ -76,6 +80,8 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
                      -> impl IntoElement {
     let id = plugin.id.clone();
     let switch_id: SharedString = format!("plugin-toggle-{}", plugin.id).into();
+    let update = plugin.latest_version
+                       .map(|latest| update_tag(plugin.id.clone(), &latest));
 
     row_card(cx).child(div().flex()
                             .flex_col()
@@ -85,13 +91,21 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
                             .child(div().text_size(px(12.0))
                                         .text_color(colors.text_tertiary)
                                         .child(format!("v{}", plugin.version))))
-                .child(Switch::new(switch_id).checked(plugin.enabled)
-                                             .on_click(cx.listener(move |this,
-                                                                         checked,
-                                                                         window,
-                                                                         cx| {
-                                                 this.set_plugin_enabled(&id, *checked, window, cx);
-                                             })))
+                .child(div().flex()
+                            .items_center()
+                            .gap(px(12.0))
+                            .children(update)
+                            .child(Switch::new(switch_id).checked(plugin.enabled).on_click(
+        cx.listener(move |this, checked, window, cx| {
+            this.set_plugin_enabled(&id, *checked, window, cx);
+        }),
+    )))
+}
+
+/// Says that `latest` is available for the plugin `id`.
+fn update_tag(id: String, latest: &str) -> impl IntoElement + use<> {
+    div().debug_selector(move || format!("plugin-update-{id}"))
+         .child(Tag::info().child(t!("plugins.update_available", version = latest).to_string()))
 }
 
 impl RootView {

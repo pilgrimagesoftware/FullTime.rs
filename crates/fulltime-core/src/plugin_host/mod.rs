@@ -27,6 +27,9 @@ mod registry_tests;
 mod test_support;
 #[cfg(test)]
 mod tests;
+pub mod update;
+#[cfg(test)]
+mod update_tests;
 #[cfg(test)]
 mod verification_tests;
 
@@ -118,6 +121,14 @@ impl PluginHost {
     pub fn with_credentials(mut self, credentials: Arc<dyn CredentialStore>) -> Self {
         self.credentials = credentials;
         self
+    }
+
+    /// Runs `task` in the background on the host's runtime. It is cancelled
+    /// when the host is dropped.
+    pub fn spawn<F>(&self, task: F) -> tokio::task::JoinHandle<F::Output>
+        where F: Future + Send + 'static,
+              F::Output: Send + 'static {
+        self.runtime.spawn(task)
     }
 
     fn start_ticker(runtime: &tokio::runtime::Runtime, engine: Engine) -> AbortHandle {

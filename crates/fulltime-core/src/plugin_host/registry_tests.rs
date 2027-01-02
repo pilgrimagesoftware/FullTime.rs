@@ -152,3 +152,33 @@ fn disable_then_enable_take_effect_without_a_restart() -> Result<(), Box<dyn std
 
     Ok(())
 }
+
+#[test]
+fn only_plugins_with_a_source_and_semantic_version_are_update_candidates(
+    )
+    -> Result<(), Box<dyn std::error::Error>>
+{
+    let plugin_dir = tempfile::tempdir()?;
+    let state_dir = tempfile::tempdir()?;
+    let cases = [("tracked", "1.2.0", "update_source = \"github:acme/demo\""),
+                 ("unversioned", "spring", "update_source = \"github:acme/demo\""),
+                 ("sourceless", "1.2.0", "")];
+    for (id, version, source) in cases {
+        let dir = plugin_dir.path().join(id);
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("manifest.toml"),
+                       format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"{version}\"\n\
+                                schema_version = \"2.0\"\ninterface_version = \"1.0\"\n\
+                                network_hosts = [\"example.com\"]\n{source}\n"))?;
+    }
+
+    let mut registry = PluginRegistry::new(state_dir.path().join("state.json"))?;
+    registry.discover_user_installed(plugin_dir.path());
+
+    let candidates = registry.update_candidates();
+    assert_eq!(registry.discovered().count(), 3);
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].id, "tracked");
+    assert_eq!(candidates[0].installed.to_string(), "1.2.0");
+    Ok(())
+}

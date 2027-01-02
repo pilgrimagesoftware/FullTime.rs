@@ -81,7 +81,7 @@ impl PluginManager for FulltimePluginManager {
             .collect()
     }
 
-    fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut App) {
+    fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String> {
         let result = if enabled {
             self.registry
                 .enable(&mut self.host, id)
@@ -93,16 +93,9 @@ impl PluginManager for FulltimePluginManager {
                 .map_err(|error| error.to_string())
         };
 
-        let action = if enabled { "enable" } else { "disable" };
-        match result {
-            Ok(()) => record_activity(cx, format!("Plugin {id} {action}d"), Status::Complete),
-            Err(error) => {
-                tracing::warn!(plugin_id = id, %error, "failed to toggle plugin enabled state");
-                record_activity(cx,
-                                format!("Plugin {id} failed to {action}"),
-                                Status::Failed(error));
-            }
-        }
+        result.inspect_err(|error| {
+                  tracing::warn!(plugin_id = id, %error, "failed to toggle plugin enabled state");
+              })
     }
 
     fn available_leagues(&self) -> Vec<LeagueSummary> {
@@ -253,5 +246,5 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
         record_activity(cx, format!("Plugin {plugin_id} loaded"), Status::Complete);
     }
 
-    Ok(PluginManagerHandle(Box::new(FulltimePluginManager { host, registry })))
+    Ok(PluginManagerHandle::new(FulltimePluginManager { host, registry }))
 }

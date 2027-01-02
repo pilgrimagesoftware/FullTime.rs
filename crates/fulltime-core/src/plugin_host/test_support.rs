@@ -11,7 +11,7 @@ type Fixture = Result<(PathBuf, PathBuf), Box<dyn std::error::Error>>;
 ///
 /// Built once per test process: a second `cargo build` replaces the `.wasm`
 /// while a parallel test is reading it.
-pub(super) fn build_fixture() -> Fixture {
+pub(crate) fn build_fixture() -> Fixture {
     static FIXTURE: LazyLock<Result<(PathBuf, PathBuf), String>> =
         LazyLock::new(|| compile_fixture().map_err(|err| err.to_string()));
     Ok(FIXTURE.clone()?)

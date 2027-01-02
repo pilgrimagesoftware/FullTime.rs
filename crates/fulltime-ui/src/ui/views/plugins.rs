@@ -82,19 +82,28 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
     let switch_id: SharedString = format!("plugin-toggle-{}", plugin.id).into();
     let update = plugin.latest_version
                        .map(|latest| update_tag(plugin.id.clone(), &latest));
+    let failed = plugin.load_error
+                       .is_some()
+                       .then(|| failed_tag(plugin.id.clone()));
+    let error = plugin.load_error
+                      .map(|error| error_line(colors, plugin.id.clone(), error));
 
     row_card(cx).child(div().flex()
+                            .flex_1()
+                            .min_w_0()
                             .flex_col()
                             .gap(px(2.0))
                             .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                         .child(plugin.id.clone()))
                             .child(div().text_size(px(12.0))
                                         .text_color(colors.text_tertiary)
-                                        .child(format!("v{}", plugin.version))))
+                                        .child(format!("v{}", plugin.version)))
+                            .children(error))
                 .child(div().flex()
                             .items_center()
                             .gap(px(12.0))
                             .children(update)
+                            .children(failed)
                             .child(Switch::new(switch_id).checked(plugin.enabled).on_click(
         cx.listener(move |this, checked, window, cx| {
             this.set_plugin_enabled(&id, *checked, window, cx);
@@ -106,6 +115,20 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
 fn update_tag(id: String, latest: &str) -> impl IntoElement + use<> {
     div().debug_selector(move || format!("plugin-update-{id}"))
          .child(Tag::info().child(t!("plugins.update_available", version = latest).to_string()))
+}
+
+/// Marks the plugin `id` as enabled but not loaded.
+fn failed_tag(id: String) -> impl IntoElement {
+    div().debug_selector(move || format!("plugin-failed-{id}"))
+         .child(Tag::danger().child(t!("plugins.failed_to_load").to_string()))
+}
+
+/// Why the plugin `id` failed to load.
+fn error_line(colors: &ColorTokens, id: String, error: String) -> impl IntoElement + use<> {
+    div().debug_selector(move || format!("plugin-error-{id}"))
+         .text_size(px(12.0))
+         .text_color(colors.text_secondary)
+         .child(error)
 }
 
 impl RootView {

@@ -10,6 +10,7 @@ use fulltime_plugin_api::Manifest;
 use serde::{Deserialize, Serialize};
 
 use super::bundled;
+use super::update::{AvailableUpdates, UpdateCandidate, parse_version};
 use super::{PluginHost, PluginHostError};
 
 /// Where a discovered plugin's manifest and component came from.
@@ -113,6 +114,7 @@ pub struct PluginRegistry {
     discovered: HashMap<String, DiscoveredPlugin>,
     state:      PersistedState,
     state_path: PathBuf,
+    updates:    AvailableUpdates,
 }
 
 impl PluginRegistry {
@@ -140,7 +142,8 @@ impl PluginRegistry {
 
         Ok(Self { discovered: HashMap::new(),
                   state,
-                  state_path })
+                  state_path,
+                  updates: AvailableUpdates::default() })
     }
 
     /// Discovers plugins embedded into the binary under `assets/plugins/`.
@@ -234,6 +237,33 @@ impl PluginRegistry {
         self.discovered
             .iter()
             .map(|(id, plugin)| (id.as_str(), plugin))
+    }
+
+    /// Every discovered plugin that declares an update source and has a
+    /// semantic version to compare against it.
+    #[must_use]
+    pub fn update_candidates(&self) -> Vec<UpdateCandidate> {
+        self.discovered
+            .iter()
+            .filter_map(|(id, plugin)| {
+                let source = plugin.manifest.update_source.clone()?;
+                let Some(installed) = parse_version(&plugin.manifest.version)
+                else {
+                    tracing::warn!(plugin_id = %id, version = %plugin.manifest.version,
+                                   "not checking for updates: version is not semantic");
+                    return None;
+                };
+                Some(UpdateCandidate { id: id.clone(),
+                                       installed,
+                                       source })
+            })
+            .collect()
+    }
+
+    /// Where update checks record what they find.
+    #[must_use]
+    pub fn updates(&self) -> &AvailableUpdates {
+        &self.updates
     }
 
     /// Whether `plugin_id` is enabled. A plugin never explicitly toggled

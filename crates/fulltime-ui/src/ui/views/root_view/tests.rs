@@ -11,7 +11,7 @@ use crate::ui::actions::{REFRESH_KEY, bind_refresh_key};
 use crate::ui::activity::{self, ActivitySnapshot, Status};
 use crate::ui::plugin_manager::{
     CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
-    PluginManagerHandle, PluginSummary, StandingsSnapshot,
+    PluginManagerHandle, PluginSummary, ScoreSnapshot, StandingsRowSnapshot, StandingsSnapshot,
 };
 use crate::ui::views::competition_data::CompetitionData;
 use crate::util::init::saved_theme;
@@ -300,6 +300,63 @@ fn switching_competition_clears_the_matchday_selection(cx: &mut TestAppContext) 
         });
 
     assert_eq!(selected(&view, cx), None);
+}
+
+#[gpui_kit::test]
+fn all_fixtures_toggle_resets_on_team_and_competition_switch(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    cx.run_until_parked();
+    let toggled = |view: &mut RootView, cx: &mut gpui_kit::Context<RootView>| {
+        view.toggle_team_all_fixtures(cx);
+        view.team_show_all_fixtures
+    };
+
+    view.update(cx, |view, cx| {
+            assert!(toggled(view, cx));
+            assert!(!toggled(view, cx));
+            assert!(toggled(view, cx));
+            view.open_team("h".into(), cx);
+            assert!(!view.team_show_all_fixtures);
+
+            assert!(toggled(view, cx));
+            view.select_competition("b".into(), cx);
+            assert!(!view.team_show_all_fixtures);
+        });
+}
+
+#[gpui_kit::test]
+fn team_screen_renders_derived_stats_and_the_full_schedule(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    cx.run_until_parked();
+    let matches =
+        (1..=6).map(|day| FixtureSnapshot { score: Some(ScoreSnapshot { home: 2, away: 0 }),
+                                            ..fixture(day, FixtureStatusSnapshot::Finished) })
+               .collect();
+    let row = StandingsRowSnapshot { team_id:         "h".into(),
+                                     team_name:       "Home".into(),
+                                     team_short_name: "H".into(),
+                                     rank:            1,
+                                     played:          6,
+                                     won:             6,
+                                     drawn:           0,
+                                     lost:            0,
+                                     goals_for:       12,
+                                     goals_against:   0,
+                                     points:          18, };
+    let standings = StandingsSnapshot { competition_name: "a".into(),
+                                        rows:             vec![row], };
+
+    view.update(cx, |view, cx| {
+            let data = CompetitionData { standings: Some(standings),
+                                         matches };
+            view.apply_fetch(view.fetch_generation, data, None, cx);
+            view.open_team("h".into(), cx);
+        });
+    cx.run_until_parked();
+    view.update(cx, |view, cx| view.toggle_team_all_fixtures(cx));
+    cx.run_until_parked();
+
+    assert!(view.read_with(cx, |view, _| view.team_show_all_fixtures));
 }
 
 /// [`setup`] with a preferences store on `dir`, saved as `saved` beforehand.

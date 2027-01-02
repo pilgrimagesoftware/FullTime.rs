@@ -39,6 +39,7 @@ pub mod ui {
             pub mod tab_bar;
         }
         pub mod competition_data;
+        pub mod competition_stats;
         pub mod header;
         pub mod history;
         pub mod match_view;

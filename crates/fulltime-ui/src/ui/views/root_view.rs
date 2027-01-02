@@ -73,6 +73,8 @@ pub struct RootView {
     focus_handle:                       FocusHandle,
     /// Club shown on the Team screen; `None` means the table leader.
     selected_team_id:                   Option<String>,
+    /// Whether the Team screen lists every fixture of the club.
+    team_show_all_fixtures:             bool,
     /// Fixture shown on the Match screen; `None` means the default pick.
     selected_fixture_id:                Option<String>,
     /// Matchday picked in the Standings stepper; `None` means the default one.
@@ -150,6 +152,7 @@ impl RootView {
                               last_fetch_error: None,
                               focus_handle: cx.focus_handle(),
                               selected_team_id: None,
+                              team_show_all_fixtures: false,
                               selected_fixture_id: None,
                               selected_matchday_index: None,
                               league_combobox,
@@ -200,7 +203,14 @@ impl RootView {
     /// Shows `team_id` on the Team screen.
     pub fn open_team(&mut self, team_id: String, cx: &mut Context<Self>) {
         self.selected_team_id = Some(team_id);
+        self.team_show_all_fixtures = false;
         self.set_screen(AppScreen::Team, cx);
+    }
+
+    /// Switches the Team screen between recent and all fixtures.
+    pub fn toggle_team_all_fixtures(&mut self, cx: &mut Context<Self>) {
+        self.team_show_all_fixtures = !self.team_show_all_fixtures;
+        cx.notify();
     }
 
     /// Shows `fixture_id` on the Match screen.
@@ -282,6 +292,7 @@ impl Render for RootView {
         let history_open_rows = self.history_open_rows.clone();
         let data = Rc::clone(&self.competition_data);
         let team_id = self.selected_team_id.clone();
+        let show_all_fixtures = self.team_show_all_fixtures;
         let fixture_id = self.selected_fixture_id.clone();
         let matchday = self.selected_matchday_index;
         let is_loading = self.is_loading;
@@ -350,9 +361,11 @@ impl Render for RootView {
                                     AppScreen::Player => {
                                         render_player_screen(&colors, cx).into_any_element()
                                     }
-                                    AppScreen::Team => {
-                                        render_team_screen(&colors, &data, team_id.as_deref(), cx)
-                                    }
+                                    AppScreen::Team => render_team_screen(&colors,
+                                                                          &data,
+                                                                          team_id.as_deref(),
+                                                                          show_all_fixtures,
+                                                                          cx),
                                     AppScreen::Plugins => {
                                         render_plugins_screen(&colors, cx).into_any_element()
                                     }

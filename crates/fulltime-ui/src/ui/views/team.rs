@@ -1,5 +1,6 @@
 //! Team screen: back button + detail hero + 3-column stat grid + form dots +
-//! fixtures for the selected club, or a mockup without standings.
+//! derived season statistics and fixtures for the selected club, or a mockup
+//! without standings.
 
 use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable;
@@ -11,7 +12,10 @@ use rust_i18n::t;
 use crate::data::theme::ColorTokens;
 use crate::ui::app_state::AppScreen;
 use crate::ui::plugin_manager::StandingsRowSnapshot;
-use crate::ui::views::competition_data::{CompetitionData, team_fixtures, team_recent_form};
+use crate::ui::views::competition_data::{
+    CompetitionData, all_team_fixtures, team_fixtures, team_recent_form,
+};
+use crate::ui::views::competition_stats::{MatchHighlight, TeamStats, compute_team_stats};
 use crate::ui::views::components::fixture::{render_fixture_row, team_avatar};
 use crate::ui::views::components::form_dots::{FormResult, render_form_dots};
 use crate::ui::views::components::stat_grid::{StatCell, render_stat_grid};
@@ -58,7 +62,7 @@ impl TeamDetail {
 }
 
 pub fn render_team_screen(colors: &ColorTokens, data: &CompetitionData,
-                          selected_id: Option<&str>, cx: &mut Context<RootView>)
+                          selected_id: Option<&str>, show_all: bool, cx: &mut Context<RootView>)
                           -> AnyElement {
     let row = data.standings.as_ref().and_then(|standings| {
                                          standings.rows
@@ -69,12 +73,8 @@ pub fn render_team_screen(colors: &ColorTokens, data: &CompetitionData,
     let detail = row.map_or_else(TeamDetail::placeholder, |row| {
                         TeamDetail::from_row(data, row)
                     });
-    let fixtures: Vec<AnyElement> =
-        row.map(|row| team_fixtures(&data.matches, &row.team_id, TEAM_FIXTURE_LIMIT))
-           .unwrap_or_default()
-           .into_iter()
-           .map(|fixture| render_fixture_row(colors, "team", fixture, cx))
-           .collect();
+    let stats = row.map(|row| compute_team_stats(data, &row.team_id));
+    let fixtures = row.map(|row| render_fixtures(colors, data, &row.team_id, show_all, cx));
 
     let labels = ["played",
                   "wins",
@@ -107,14 +107,11 @@ pub fn render_team_screen(colors: &ColorTokens, data: &CompetitionData,
          .child(render_detail_hero(colors, &detail))
          .child(render_stat_grid(&cells, cx))
          .child(render_form_dots(&detail.form))
-         .when(!fixtures.is_empty(), |this| {
-             this.child(div().flex()
-                             .flex_col()
-                             .gap(px(4.0))
-                             .child(div().font_weight(gpui_kit::FontWeight::BOLD)
-                                         .child(t!("team_detail.fixtures").to_string()))
-                             .children(fixtures))
+         .when_some(stats, |this, stats| {
+             this.child(render_stat_grid(&derived_cells(&stats), cx))
+                 .children(render_notable_results(colors, &stats, cx))
          })
+         .children(fixtures.flatten())
          .into_any_element()
 }
 
@@ -135,4 +132,115 @@ fn render_detail_hero(colors: &ColorTokens, detail: &TeamDetail) -> impl IntoEle
                      .child(div().text_size(px(12.0))
                                  .text_color(colors.text_tertiary)
                                  .child(detail.meta.clone())))
+}
+
+fn derived_cells(stats: &TeamStats) -> [StatCell; 6] {
+    let record = |split: &crate::ui::views::competition_stats::SplitRecord| {
+        format!("{}-{}-{} ({}:{})",
+                split.won, split.drawn, split.lost, split.goals_for, split.goals_against)
+    };
+    [(format!("{:.2}", stats.points_per_game), "ppg"),
+     (stats.clean_sheets.to_string(), "clean_sheets"),
+     (record(&stats.home), "home_record"),
+     (record(&stats.away), "away_record"),
+     (stats.longest_unbeaten_streak.to_string(), "unbeaten_streak"),
+     (stats.max_possible_points.to_string(), "max_points")].map(|(value, label)| {
+        StatCell::new(value, t!(format!("team_detail.{label}")).to_string())
+    })
+}
+
+/// Biggest win and defeat cards, absent until the club has either.
+fn render_notable_results(colors: &ColorTokens, stats: &TeamStats, cx: &mut Context<RootView>)
+                          -> Option<AnyElement> {
+    let cards: Vec<AnyElement> =
+        [("biggest_win", &stats.biggest_win),
+         ("biggest_defeat", &stats.biggest_loss)].into_iter()
+                                                 .filter_map(|(key, highlight)| {
+                                                     highlight.as_ref()
+                         .map(|highlight| render_highlight(colors, key, highlight, cx))
+                                                 })
+                                                 .collect();
+
+    (!cards.is_empty()).then(|| {
+                           div().flex()
+                                .gap(px(12.0))
+                                .children(cards)
+                                .into_any_element()
+                       })
+}
+
+fn render_highlight(colors: &ColorTokens, key: &'static str, highlight: &MatchHighlight,
+                    cx: &mut Context<RootView>)
+                    -> AnyElement {
+    let fixture_id = highlight.fixture_id.clone();
+
+    div().id(key)
+         .flex()
+         .flex_col()
+         .flex_1()
+         .gap(px(2.0))
+         .p(px(12.0))
+         .rounded(px(12.0))
+         .bg(colors.surface_alt)
+         .cursor_pointer()
+         .on_click(cx.listener(move |this, _event, _window, cx| {
+                         this.open_match(fixture_id.clone(), cx);
+                     }))
+         .child(div().text_size(px(11.0))
+                     .text_color(colors.text_tertiary)
+                     .child(t!(format!("team_detail.{key}")).to_string()))
+         .child(div().font_weight(gpui_kit::FontWeight::BOLD)
+                     .child(highlight.score_line.clone()))
+         .child(div().text_size(px(12.0))
+                     .text_color(colors.text_secondary)
+                     .child(highlight.label.clone()))
+         .into_any_element()
+}
+
+/// The fixtures section: the window around "now", or every fixture when
+/// `show_all`. Absent if the club has none.
+fn render_fixtures(colors: &ColorTokens, data: &CompetitionData, team_id: &str, show_all: bool,
+                   cx: &mut Context<RootView>)
+                   -> Option<AnyElement> {
+    let all = all_team_fixtures(&data.matches, team_id);
+    let total = all.len();
+    if total == 0 {
+        return None;
+    }
+    let shown = if show_all {
+        all
+    }
+    else {
+        team_fixtures(&data.matches, team_id, TEAM_FIXTURE_LIMIT)
+    };
+    let rows: Vec<AnyElement> = shown.into_iter()
+                                     .map(|f| render_fixture_row(colors, "team", f, cx))
+                                     .collect();
+    let toggle = (total > TEAM_FIXTURE_LIMIT).then(|| {
+                                                 let label = if show_all {
+                                                     t!("team_detail.show_recent")
+                                                 }
+                                                 else {
+                                                     t!("team_detail.show_all", count = total)
+                                                 };
+                                                 Button::new("team-toggle-fixtures").ghost()
+                                           .compact()
+                                           .small()
+                                           .label(label.to_string())
+                                           .on_click(cx.listener(|this, _event, _window, cx| {
+                                                           this.toggle_team_all_fixtures(cx);
+                                                       }))
+                                             });
+
+    Some(div().flex()
+              .flex_col()
+              .gap(px(4.0))
+              .child(div().flex()
+                          .items_center()
+                          .justify_between()
+                          .child(div().font_weight(gpui_kit::FontWeight::BOLD)
+                                      .child(t!("team_detail.fixtures").to_string()))
+                          .children(toggle))
+              .children(rows)
+              .into_any_element())
 }

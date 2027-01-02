@@ -110,3 +110,13 @@ team_detail:
   goals_against: Goals against
   goal_difference: Goal difference
   fixtures: Fixtures
+  ppg: Points per game
+  clean_sheets: Clean sheets
+  home_record: Home W-D-L
+  away_record: Away W-D-L
+  unbeaten_streak: Longest unbeaten run
+  max_points: Max. possible points
+  biggest_win: Biggest win
+  biggest_defeat: Biggest defeat
+  show_all: "Show all (%{count})"
+  show_recent: Show recent

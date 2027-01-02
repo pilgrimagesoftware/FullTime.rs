@@ -36,7 +36,7 @@ The header SHALL display a horizontal tab bar listing five leagues - EPL, LaLiga
 - **THEN** that tab becomes the active tab and the previously active tab becomes inactive
 
 ### Requirement: Screen navigation control
-The header SHALL provide a control for switching between the five app views (Standings, Match, History, Player, Team). Selecting a screen SHALL update the app's active-screen state and cause the content area to render that screen's empty-state layout.
+The header SHALL provide a control for switching between the five primary app views (`Standings`, `Match`, `History`, `Team`, and `Stats`). Selecting a screen SHALL update the app's active-screen state and cause the content area to render that screen's view.
 
 #### Scenario: Switching screens updates content area
 - **WHEN** a user selects a different screen via the header's navigation control

@@ -15,8 +15,10 @@ use fulltime_ui::ui::plugin_manager::{
 };
 use gpui_kit::App;
 
+use crate::constants::{GITHUB_API_BASE, UPDATE_CHECK_TIMEOUT};
 use crate::plugin_host::auth::DefaultCredentialStore;
 use crate::plugin_host::registry::PluginRegistry;
+use crate::plugin_host::update::{check_for_updates, update_client};
 use crate::plugin_host::{Fixture, FixtureStatus, PluginHost, PluginHostError, ProviderError};
 
 /// Records `label`/`status` into the activity log, if the controller is
@@ -92,9 +94,13 @@ impl PluginManager for FulltimePluginManager {
     fn list(&self) -> Vec<PluginSummary> {
         self.registry
             .discovered()
-            .map(|(id, plugin)| PluginSummary { id:      id.to_owned(),
-                                                version: plugin.manifest.version.clone(),
-                                                enabled: self.registry.is_enabled(id), })
+            .map(|(id, plugin)| {
+                let latest = self.registry.updates().get(id);
+                PluginSummary { id:             id.to_owned(),
+                                version:        plugin.manifest.version.clone(),
+                                enabled:        self.registry.is_enabled(id),
+                                latest_version: latest.map(|version| version.to_string()), }
+            })
             .collect()
     }
 
@@ -220,6 +226,33 @@ pub(super) fn app_data_dir() -> PathBuf {
     }
 }
 
+/// Checks for newer plugin releases in the background, then redraws so the
+/// Plugins screen shows them. Never delays startup; the request task ends with
+/// the host's runtime.
+fn start_update_check(cx: &mut App, host: &PluginHost, registry: &PluginRegistry) {
+    let candidates = registry.update_candidates();
+    if candidates.is_empty() {
+        return;
+    }
+    let client = match update_client(UPDATE_CHECK_TIMEOUT) {
+        Ok(client) => client,
+        Err(error) => {
+            tracing::warn!(%error, "skipping plugin update check");
+            return;
+        }
+    };
+    let check = host.spawn(check_for_updates(client,
+                                             GITHUB_API_BASE.to_owned(),
+                                             candidates,
+                                             registry.updates().clone()));
+    cx.spawn(async move |cx| {
+          if check.await.is_ok() {
+              cx.update(|cx| cx.refresh_windows());
+          }
+      })
+      .detach();
+}
+
 /// Builds the real plugin manager: discovers bundled and user-installed
 /// plugins and loads the enabled ones into a fresh [`PluginHost`]. Returns a
 /// handle ready for `cx.set_global`; no standings fetch happens here
@@ -262,6 +295,8 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
     {
         record_activity(cx, format!("Plugin {plugin_id} loaded"), Status::Complete);
     }
+
+    start_update_check(cx, &host, &registry);
 
     Ok(PluginManagerHandle::new(FulltimePluginManager { host, registry }))
 }

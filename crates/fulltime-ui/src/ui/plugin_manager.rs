@@ -19,11 +19,13 @@ use rust_i18n::t;
 pub struct PluginSummary {
     /// The plugin's manifest-declared `id`. Manifests have no separate
     /// display-name field, so this doubles as the label shown in the UI.
-    pub id:      String,
+    pub id:             String,
     /// The plugin's own release version (manifest `version` field).
-    pub version: String,
+    pub version:        String,
     /// Whether the plugin is currently enabled.
-    pub enabled: bool,
+    pub enabled:        bool,
+    /// A newer release than `version`, if one has been found.
+    pub latest_version: Option<String>,
 }
 
 /// One row of a fetched standings table, mirroring `fulltime-plugin-api`'s

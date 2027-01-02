@@ -35,7 +35,7 @@ and the build.
 
 `fulltime-ui` is the reusable GPUI application crate: theming (`data/theme.rs`), the header
 nav (brand, league tabs, screen nav, light/dark toggle), and the five app screens (Standings,
-Match, History, Player, Team) under `ui/views/`, built from shared shell components in
+Match, History, Team, Stats) under `ui/views/`, built from shared shell components in
 `ui/views/components/`. `fulltime-core` is a thin binary crate that boots the GPUI app and
 opens the main window; its `[[bin]]` target is named `FullTime`.
 

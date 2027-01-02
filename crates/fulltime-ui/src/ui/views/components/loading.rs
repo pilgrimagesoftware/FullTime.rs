@@ -4,6 +4,7 @@
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::ProgressCircle;
+use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{IconName, Size};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, div, px};
@@ -33,8 +34,10 @@ pub fn render_loading_screen(colors: &ColorTokens, screen: AppScreen, cx: &mut C
                                                       });
     let spinner = ProgressCircle::new("loading-progress").with_size(Size::Small)
                                                          .loading(true);
-    let rows =
-        (0..SKELETON_ROWS).map(|_| div().h(px(18.0)).rounded(px(6.0)).bg(colors.surface_alt));
+    let rows = (0..SKELETON_ROWS).map(|ix| {
+                                     div().debug_selector(move || format!("loading-skeleton-{ix}"))
+                                          .child(Skeleton::new().h(px(18.0)).rounded(px(6.0)))
+                                 });
 
     div().flex()
          .flex_col()

@@ -1,8 +1,10 @@
 //! League Stats screen: season totals, the last-five form table, club
 //! leaderboards and match highlights derived from the fetched competition.
 
+use gpui_kit::component::empty::{Empty, EmptyDescription};
+use gpui_kit::component::group_box::GroupBox;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Div, ElementId, Entity, SharedString, Stateful, div, px};
+use gpui_kit::{AnyElement, App, Context, Div, ElementId, Entity, SharedString, Stateful, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;
@@ -16,6 +18,7 @@ use crate::ui::views::components::fixture::team_avatar;
 use crate::ui::views::components::hero::render_hero;
 use crate::ui::views::components::stat_grid::{StatCell, render_stat_grid};
 use crate::ui::views::root_view::RootView;
+use crate::ui::views::standings::card_group_box;
 
 /// Renders the League Stats screen, or an empty state until a match of the
 /// competition has finished.
@@ -33,13 +36,15 @@ pub fn render_stats_screen(colors: &ColorTokens, data: &CompetitionData,
                       .child(render_hero(eyebrow, AppScreen::Stats.label(), div(), cx));
 
     if stats.completed_matches == 0 {
-        return screen.child(card(colors).child(muted(colors, t!("stats.empty").to_string())))
+        return screen.child(empty("stats-empty", t!("stats.empty").to_string()))
                      .into_any_element();
     }
 
     screen.child(render_stat_grid(&summary_cells(&stats), cx))
-          .child(titled_card(colors, "form_table").flex_none()
-                                                  .child(render_club_table(form_table, cx)))
+          .child(div().debug_selector(|| "stats-form-card".into())
+                      .flex_none()
+                      .child(titled_card(colors, "form_table", cx)
+                                 .child(render_club_table(form_table, cx))))
           .child(div().flex()
                       .gap(px(12.0))
                       .child(render_leaders(colors, "top_attack", &stats.top_attack, cx))
@@ -66,30 +71,18 @@ fn summary_cells(stats: &LeagueStats) -> [StatCell; 3] {
     })
 }
 
-fn card(colors: &ColorTokens) -> Div {
-    div().flex()
-         .flex_col()
-         .flex_1()
-         .min_w(px(0.0))
-         .gap(px(4.0))
-         .p(px(16.0))
-         .rounded(px(16.0))
-         .bg(colors.surface)
-         .border_1()
-         .border_color(colors.border)
-}
-
 /// A card headed by the `stats.{key}` string.
-fn titled_card(colors: &ColorTokens, key: &str) -> Div {
-    card(colors).child(div().font_weight(gpui_kit::FontWeight::BOLD)
-                            .text_color(colors.text_primary)
-                            .child(t!(format!("stats.{key}")).to_string()))
+fn titled_card(colors: &ColorTokens, key: &str, cx: &App) -> GroupBox {
+    card_group_box(cx).min_w(px(0.0))
+                      .child(div().font_weight(gpui_kit::FontWeight::BOLD)
+                                  .text_color(colors.text_primary)
+                                  .child(t!(format!("stats.{key}")).to_string()))
 }
 
-fn muted(colors: &ColorTokens, text: String) -> Div {
-    div().text_size(px(12.0))
-         .text_color(colors.text_tertiary)
-         .child(text)
+fn empty(selector: &'static str, text: String) -> Div {
+    div().debug_selector(move || selector.into())
+         .child(Empty::new().p(px(8.0))
+                            .child(EmptyDescription::new().child(text)))
 }
 
 /// A clickable list row inside a card.
@@ -133,10 +126,12 @@ fn render_leaders(colors: &ColorTokens, key: &'static str, leaders: &[TeamMetric
                        .child(leader.value.to_string())
                               })
                               .collect();
-    let empty = rows.is_empty()
-                    .then(|| muted(colors, t!("stats.none_yet").to_string()));
+    let none_yet = rows.is_empty()
+                       .then(|| empty("stats-none-yet", t!("stats.none_yet").to_string()));
 
-    titled_card(colors, key).children(rows).children(empty)
+    titled_card(colors, key, cx).flex_1()
+                                .children(rows)
+                                .children(none_yet)
 }
 
 fn render_highlights(colors: &ColorTokens, key: &'static str, highlights: &[MatchHighlight],
@@ -158,8 +153,10 @@ fn render_highlights(colors: &ColorTokens, key: &'static str, highlights: &[Matc
                                       .child(highlight.score_line.clone()))
                                  })
                                  .collect();
-    let empty = rows.is_empty()
-                    .then(|| muted(colors, t!("stats.none_yet").to_string()));
+    let none_yet = rows.is_empty()
+                       .then(|| empty("stats-none-yet", t!("stats.none_yet").to_string()));
 
-    titled_card(colors, key).children(rows).children(empty)
+    titled_card(colors, key, cx).flex_1()
+                                .children(rows)
+                                .children(none_yet)
 }

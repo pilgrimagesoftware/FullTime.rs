@@ -8,6 +8,8 @@
 //! fetched once per selection and shared by the Standings, Match, History,
 //! Team and Stats screens.
 
+#[cfg(test)]
+mod control_tests;
 mod fetch;
 mod leagues;
 #[cfg(test)]
@@ -280,10 +282,9 @@ impl RootView {
         cx.notify();
     }
 
-    pub fn toggle_history_row(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !self.history_open_rows.remove(&ix) {
-            self.history_open_rows.insert(ix);
-        }
+    /// Replaces the set of expanded History matchdays.
+    pub fn set_history_rows(&mut self, open: &[usize], cx: &mut Context<Self>) {
+        self.history_open_rows = open.iter().copied().collect();
         cx.notify();
     }
 
@@ -346,7 +347,7 @@ impl Render for RootView {
                                            | AppScreen::Team
                                            | AppScreen::Stats)
                               })
-                              .map(|message| render_fetch_error_banner(&colors, message, cx));
+                              .map(|message| render_fetch_error_banner(message, cx));
 
         div().flex()
              .flex_col()

@@ -36,6 +36,8 @@ activity_panel:
 alert_history_panel:
   empty: No alerts yet.
   clear: Clear
+header:
+  toggle_theme: Toggle light and dark theme
 fetch_error:
   retry: Retry
   not_loaded: The data plugin is not loaded.

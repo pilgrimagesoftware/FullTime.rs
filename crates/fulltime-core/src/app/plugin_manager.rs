@@ -3,7 +3,7 @@
 //! and toggle real plugins without `fulltime-ui` depending on `wasmtime` or
 //! `fulltime-plugin-api` — see that trait's own doc comment for why.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -86,8 +86,34 @@ fn fixture_snapshot(fixture: Fixture) -> FixtureSnapshot {
 }
 
 struct FulltimePluginManager {
-    host:     PluginHost,
-    registry: PluginRegistry,
+    host:        PluginHost,
+    registry:    PluginRegistry,
+    /// Why each enabled plugin is not loaded, keyed by plugin id.
+    load_errors: HashMap<String, String>,
+}
+
+/// The first line of `error`; the full chain stays in the log.
+fn concise(error: &impl std::fmt::Display) -> String {
+    error.to_string()
+         .lines()
+         .next()
+         .unwrap_or_default()
+         .to_owned()
+}
+
+impl FulltimePluginManager {
+    /// Loads every enabled plugin, remembering the ones that fail.
+    fn load(mut host: PluginHost, registry: PluginRegistry)
+            -> (Self, Vec<(String, PluginHostError)>) {
+        let failures = registry.load_enabled(&mut host);
+        let load_errors = failures.iter()
+                                  .map(|(id, error)| (id.clone(), concise(error)))
+                                  .collect();
+        (Self { host,
+                registry,
+                load_errors },
+         failures)
+    }
 }
 
 impl PluginManager for FulltimePluginManager {
@@ -99,7 +125,8 @@ impl PluginManager for FulltimePluginManager {
                 PluginSummary { id:             id.to_owned(),
                                 version:        plugin.manifest.version.clone(),
                                 enabled:        self.registry.is_enabled(id),
-                                latest_version: latest.map(|version| version.to_string()), }
+                                latest_version: latest.map(|version| version.to_string()),
+                                load_error:     self.load_errors.get(id).cloned(), }
             })
             .collect()
     }
@@ -115,6 +142,17 @@ impl PluginManager for FulltimePluginManager {
                 .disable(&mut self.host, id)
                 .map_err(|error| error.to_string())
         };
+
+        match &result {
+            Ok(()) => {
+                self.load_errors.remove(id);
+            }
+            Err(error) if enabled => {
+                self.load_errors.insert(id.to_owned(), concise(error));
+            }
+            // A failed disable says nothing about whether the plugin loads.
+            Err(_) => {}
+        }
 
         result.inspect_err(|error| {
                   tracing::warn!(plugin_id = id, %error, "failed to toggle plugin enabled state");
@@ -279,8 +317,8 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
     registry.discover_user_installed(&data_dir.join("plugins"));
 
     let credentials = DefaultCredentialStore::new(DefaultCredentialStore::default_path());
-    let mut host = PluginHost::new()?.with_credentials(Arc::new(credentials));
-    let failures = registry.load_enabled(&mut host);
+    let host = PluginHost::new()?.with_credentials(Arc::new(credentials));
+    let (manager, failures) = FulltimePluginManager::load(host, registry);
     let failed_ids: HashSet<&str> = failures.iter().map(|(id, _)| id.as_str()).collect();
 
     for (plugin_id, error) in &failures {
@@ -290,20 +328,83 @@ pub fn build(cx: &mut App) -> anyhow::Result<PluginManagerHandle> {
                         Status::Failed(error.to_string()));
     }
     for (plugin_id, _) in
-        registry.discovered()
-                .filter(|(id, _)| registry.is_enabled(id) && !failed_ids.contains(id))
+        manager.registry
+               .discovered()
+               .filter(|(id, _)| manager.registry.is_enabled(id) && !failed_ids.contains(id))
     {
         record_activity(cx, format!("Plugin {plugin_id} loaded"), Status::Complete);
     }
 
-    start_update_check(cx, &host, &registry);
+    start_update_check(cx, &manager.host, &manager.registry);
 
-    Ok(PluginManagerHandle::new(FulltimePluginManager { host, registry }))
+    Ok(PluginManagerHandle::new(manager))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin_host::test_support::build_fixture;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A manager over the fixture plugin with an unloadable component, plus
+    /// the component's path and the bytes that repair it.
+    fn broken_fixture(
+        dir: &std::path::Path)
+        -> Result<(FulltimePluginManager, PathBuf, PathBuf), Box<dyn std::error::Error>> {
+        let (manifest, wasm) = build_fixture()?;
+        let plugin_dir = dir.join("plugins/fixture");
+        std::fs::create_dir_all(&plugin_dir)?;
+        std::fs::copy(manifest, plugin_dir.join("manifest.toml"))?;
+        let component = plugin_dir.join("plugin.wasm");
+        std::fs::write(&component, b"not wasm")?;
+
+        let mut registry = PluginRegistry::new(dir.join("state.json"))?;
+        registry.discover_user_installed(&dir.join("plugins"));
+        let (manager, _) = FulltimePluginManager::load(PluginHost::new()?, registry);
+        Ok((manager, component, wasm))
+    }
+
+    fn load_error(manager: &FulltimePluginManager) -> Option<String> {
+        manager.list()
+               .into_iter()
+               .find_map(|plugin| plugin.load_error)
+    }
+
+    #[test]
+    fn a_startup_load_failure_is_listed() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let (manager, ..) = broken_fixture(dir.path())?;
+
+        assert!(load_error(&manager).is_some_and(|error| error.contains("fixture")));
+        Ok(())
+    }
+
+    #[test]
+    fn disabling_clears_the_load_error() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let (mut manager, ..) = broken_fixture(dir.path())?;
+
+        manager.set_enabled("fixture", false)?;
+
+        assert_eq!(load_error(&manager), None);
+        Ok(())
+    }
+
+    #[test]
+    fn enabling_records_a_failure_and_clears_it_on_success() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let (mut manager, component, wasm) = broken_fixture(dir.path())?;
+        manager.set_enabled("fixture", false)?;
+
+        assert!(manager.set_enabled("fixture", true).is_err());
+        assert!(load_error(&manager).is_some());
+
+        std::fs::copy(wasm, component)?;
+        manager.set_enabled("fixture", true)?;
+        assert_eq!(load_error(&manager), None);
+        Ok(())
+    }
 
     #[test]
     fn host_errors_reduce_to_user_safe_categories() {

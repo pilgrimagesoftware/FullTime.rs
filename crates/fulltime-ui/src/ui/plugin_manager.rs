@@ -26,6 +26,8 @@ pub struct PluginSummary {
     pub enabled:        bool,
     /// A newer release than `version`, if one has been found.
     pub latest_version: Option<String>,
+    /// Why the plugin failed to load, if it is enabled but not running.
+    pub load_error:     Option<String>,
 }
 
 /// One row of a fetched standings table, mirroring `fulltime-plugin-api`'s

@@ -57,10 +57,10 @@ test: vendor-plugin
 	$(CARGO) test -p fulltime-core
 	$(CARGO) test -p fulltime-ui
 
-build:
+build: vendor-plugin
 	$(CARGO) build
 
-run:
+run: vendor-plugin
 	$(CARGO) run -p fulltime-core
 
 # cargo-packager reads its config from the manifest in the current directory.

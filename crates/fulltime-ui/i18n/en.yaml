@@ -82,6 +82,7 @@ plugins:
   none_installed: No plugins installed.
   close_tooltip: Close
   update_available: "Update available: v%{version}"
+  failed_to_load: Failed to load
 league_selector:
   unavailable: Plugin host is not available in this build.
   none_loaded: No leagues loaded - enable a plugin to see standings.

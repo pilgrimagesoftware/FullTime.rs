@@ -1,5 +1,6 @@
 use gpui_kit::App;
 
+use crate::data::preferences::PreferencesStore;
 use crate::data::theme::FullTimeTheme;
 use crate::i18n;
 
@@ -17,9 +18,9 @@ const EMBEDDED_FONTS: [&[u8]; 7] = [include_bytes!("../../assets/fonts/sora/Sora
 /// Detects the system locale and activates it, then registers GPUI app-level
 /// globals.
 ///
-/// Always starts from [`FullTimeTheme::default_theme`] for now — persisted
-/// theme/font preferences aren't wired up yet (no `UiPreferences` store
-/// exists in this scaffold).
+/// The theme comes from the [`PreferencesStore`] if one is installed, so the
+/// window opens in the saved theme; otherwise the default. Fonts aren't
+/// persisted.
 ///
 /// Must be called before any view renders.
 ///
@@ -35,7 +36,15 @@ pub fn init_globals(cx: &mut App) {
     cx.text_system()
       .add_fonts(EMBEDDED_FONTS.map(Into::into).to_vec())
       .expect("failed to register embedded Sora/Zilla Slab fonts");
-    cx.set_global(FullTimeTheme::default_theme());
+    cx.set_global(saved_theme(cx));
+}
+
+/// The theme saved in the [`PreferencesStore`], or the default without one.
+pub(crate) fn saved_theme(cx: &App) -> FullTimeTheme {
+    let key = cx.try_global::<PreferencesStore>()
+                .map(|store| store.preferences().theme)
+                .unwrap_or_default();
+    FullTimeTheme::for_key(key)
 }
 
 #[cfg(test)]

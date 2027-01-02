@@ -3,6 +3,7 @@
 mod assets;
 mod plugin_manager;
 
+use fulltime_ui::data::preferences::PreferencesStore;
 use fulltime_ui::ui::app::setup;
 use gpui_kit::*;
 
@@ -27,6 +28,10 @@ pub fn run() {
                              tracing::error!(%error, "failed to initialize plugin host")
                          }
                      }
+
+                     // Before `setup`, which reads the saved theme.
+                     let preferences = plugin_manager::app_data_dir().join("preferences.json");
+                     cx.set_global(PreferencesStore::load_from_file(preferences));
 
                      setup(cx);
                  });

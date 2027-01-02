@@ -25,7 +25,8 @@ use fulltime_plugin_api::{
 fn fixture_team() -> Team {
     Team { id:         "fixture-team".to_owned(),
            name:       "Fixture United".to_owned(),
-           short_name: "FIX".to_owned(), }
+           short_name: "FIX".to_owned(),
+           logo_url:   None, }
 }
 
 fn fixture_competition() -> Competition {

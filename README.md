@@ -31,6 +31,18 @@ make all
 declares and any third-party workflow `uses:` not pinned to a commit SHA, then runs clippy, tests
 and the build.
 
+## Plugin API keys
+
+Plugins that declare `[auth]` read their key from `FULLTIME_PLUGIN_KEY_<PLUGIN_ID>` (uppercase, `-`
+becomes `_`), else from `credentials.json` in the app's config directory
+(`~/Library/Application Support/com.pilgrimagesoftware.fulltime/` on macOS):
+
+```json
+{ "plugin-id": "your-key" }
+```
+
+On Unix it must be a regular file (not a symlink) and is restricted to its owner when read.
+
 ## Architecture
 
 `fulltime-ui` is the reusable GPUI application crate: theming (`data/theme.rs`), the header

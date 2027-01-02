@@ -2383,6 +2383,7 @@ dependencies = [
  "fulltime-plugin-api",
  "fulltime-ui",
  "gpui-kit",
+ "libc",
  "reqwest 0.12.28",
  "rust-embed",
  "rust-i18n",
@@ -2402,9 +2403,9 @@ dependencies = [
 
 [[package]]
 name = "fulltime-plugin-api"
-version = "0.3.0"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "40a8bf81385273daac697fc7ec92c6c5700d4b2f36ec2c55ff85c9bafea6f923"
+checksum = "e16c8528e681fbe65c119f7dc9021e07e8eb0a43e2e38f0816f0b3a0323076ff"
 dependencies = [
  "serde",
  "thiserror 2.0.19",

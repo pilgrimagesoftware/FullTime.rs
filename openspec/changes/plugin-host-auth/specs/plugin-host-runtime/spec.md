@@ -13,7 +13,7 @@ The plugin host SHALL resolve credentials declared in a plugin's `[auth]` manife
 
 #### Scenario: URL placeholder substitutes only in path and query
 - **WHEN** a plugin declares `[auth]` with `kind = "url-placeholder"` and a placeholder appears in the request URL
-- **THEN** the host substitutes the configured credential (or `default` when unconfigured) only within the parsed URL's path and query, never modifying scheme or authority, and enforces `network_hosts` after substitution
+- **THEN** the host substitutes the configured credential (or `default` when unconfigured) only within the parsed URL's path and query, never modifying scheme or authority, and enforces `network_hosts` after substitution, following no redirects
 
 #### Scenario: Secret values are scrubbed from error messages
 - **WHEN** an authenticated `host.fetch` fails (transport error, non-2xx status, or redirect refusal)

@@ -2383,6 +2383,7 @@ dependencies = [
  "fulltime-plugin-api",
  "fulltime-ui",
  "gpui-kit",
+ "libc",
  "reqwest 0.12.28",
  "rust-embed",
  "rust-i18n",

@@ -123,9 +123,9 @@ pub(super) fn scoped_client_with_resolver(allowed_hosts: Vec<String>, request_ti
                                              .build()
 }
 
-/// The client for a plugin that authenticates by header: it follows no
-/// redirects, so the credential can't be forwarded to another hop.
-pub(super) fn header_auth_client(request_timeout: Duration) -> reqwest::Result<reqwest::Client> {
+/// The client for a plugin that declares `[auth]`: it follows no redirects, so
+/// neither a header nor a key in the URL can be forwarded to another hop.
+pub(super) fn authenticated_client(request_timeout: Duration) -> reqwest::Result<reqwest::Client> {
     client_builder(request_timeout, PublicDnsResolver::system()).redirect(Policy::none())
                                                                 .build()
 }

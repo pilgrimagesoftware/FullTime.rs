@@ -40,12 +40,12 @@ For `AuthKind::Header { header }`:
 1. Resolve secret: `store.get(plugin_id)` (non-empty trimmed).
 2. If `None` and `auth.required`, return `NetworkFailure` without issuing any HTTP request.
 3. Validate `HeaderName::from_bytes` and `HeaderValue::from_str` (marking header value `set_sensitive(true)`).
-4. Attach header to the outbound `reqwest` request; for plugins with `AuthKind::Header`, configure the plugin's `reqwest::Client` with `Policy::none()` so redirects can never carry the API key to another hop.
+4. Attach header to the outbound `reqwest` request; for plugins with any `[auth]` (header or URL placeholder), configure the plugin's `reqwest::Client` with `Policy::none()` so redirects can never carry the API key to another hop.
 
 ### 4. Error scrubbing
 Wrap every `NetworkFailure` returned from `Host::fetch` through `scrub_secret(msg, secret)`: replace every occurrence of the configured user secret (and its percent-encoded form if present) with `"[REDACTED]"` before returning to the WASM guest. Never scrub an empty string or public default like `"123"` only when a user secret wasn't used (only scrub the active resolved user secret!).
 
 ## Risks / Trade-offs
 
-- **Disabling redirects on `AuthKind::Header` plugins** -> `sportdbdev`'s own Rust client already uses `Policy::none()` to prevent key leakage, so matching that behavior is both safe and expected.
+- **Disabling redirects on `[auth]` plugins** -> `sportdbdev`'s own Rust client already uses `Policy::none()` to prevent key leakage, so matching that behavior is both safe and expected.
 - **File permissions on non-Unix platforms** -> Unix uses `PermissionsExt::from_mode(0o600)`; Windows relies on user profile ACLs (documented clearly).

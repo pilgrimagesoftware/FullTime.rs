@@ -13,7 +13,7 @@ use reqwest::Url;
 use super::PluginHost;
 use super::auth::{Auth, DefaultCredentialStore, MemoryCredentialStore, scrub_secret};
 use super::bindings::fulltime::plugin_api::host::Host;
-use super::host_impl::{HostState, header_auth_client, scoped_client};
+use super::host_impl::{HostState, authenticated_client};
 use super::test_support::build_fixture;
 use super::verification_tests::{
     TestResult, assert_untouched, denial, redirect_to, untouched_listener,
@@ -72,13 +72,7 @@ fn received(server: Captured) -> Result<String, Box<dyn Error>> {
 /// Fetches `url` from loopback with `auth`, returning the failure message.
 fn fetch(auth: Auth, url: &str) -> Result<Result<(), String>, Box<dyn Error>> {
     let hosts = vec!["127.0.0.1".to_owned()];
-    let header = matches!(auth.apply(&mut Url::parse(url)?), Ok(Some(_)));
-    let client = if header {
-        header_auth_client(Duration::from_secs(5))?
-    }
-    else {
-        scoped_client(hosts.clone(), Duration::from_secs(5))?
-    };
+    let client = authenticated_client(Duration::from_secs(5))?;
     let mut state = HostState::new(hosts, client).with_auth(auth);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all()
                                                                .build()?;
@@ -101,7 +95,7 @@ fn header_credential_reaches_the_server() -> TestResult {
 }
 
 #[test]
-fn authenticated_header_requests_refuse_redirects() -> TestResult {
+fn authenticated_requests_refuse_redirects() -> TestResult {
     let (listener, other) = untouched_listener()?;
     let (port, server) = capture(redirect_to(&format!("http://127.0.0.1:{other}/")))?;
 
@@ -171,16 +165,124 @@ fn placeholder_never_changes_the_authority() -> TestResult {
 
 #[test]
 fn secrets_are_scrubbed_from_failures() -> TestResult {
-    // A refused redirect names its target, which here echoes the key.
-    let (port, server) = capture(redirect_to("http://undeclared.invalid/s3cr3t%2Fkey%2B1"))?;
+    // Nothing listens once the listener drops; the transport error names the
+    // URL.
+    let (listener, port) = untouched_listener()?;
+    drop(listener);
 
     let outcome = fetch(auth(&url_spec(None), Some(SECRET)),
                         &format!("http://127.0.0.1:{port}/{{key}}"))?;
 
-    received(server)?;
-    let message = outcome.err().ok_or("the redirect was followed")?;
+    let message = outcome.err().ok_or("the fetch succeeded")?;
     assert!(message.contains("[REDACTED]"), "{message}");
     assert!(!message.contains("s3cr3t"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn scrubbing_keeps_the_secret_case_in_lowercase_escapes() {
+    let scrubbed = scrub_secret("MyKey%2f1 MyKey%2F1 MyKey/1", "MyKey/1");
+
+    assert_eq!(scrubbed, "[REDACTED] [REDACTED] [REDACTED]");
+    assert_eq!(scrub_secret("/a and a", "/a"), "[REDACTED] and a");
+}
+
+fn placeholder_url(placeholder: &str, secret: &str, url: &str)
+                   -> Result<Result<String, String>, Box<dyn Error>> {
+    let spec = AuthSpec { kind: AuthKind::UrlPlaceholder { placeholder: placeholder.to_owned(),
+                                                           default:     None, },
+                          ..url_spec(None) };
+    let mut url = Url::parse(url)?;
+    Ok(auth(&spec, Some(secret)).apply(&mut url)
+                                .map(|_| url.to_string()))
+}
+
+#[test]
+fn inserted_secret_is_not_substituted_again() -> TestResult {
+    let url = placeholder_url("token", "my-token-123", "https://a.invalid/token?k=token")?;
+
+    assert_eq!(url.as_deref(),
+               Ok("https://a.invalid/my-token-123?k=my-token-123"));
+    Ok(())
+}
+
+#[test]
+fn dot_and_slash_placeholders_never_splice_between_characters() -> TestResult {
+    for placeholder in ["/", ".", ".."] {
+        let outcome = placeholder_url(placeholder, "KEY", "https://a.invalid/ab/c?q=d")?;
+
+        assert!(outcome.as_ref()
+                       .map_or(true, |url| url == "https://a.invalid/ab/c?q=d"),
+                "{placeholder}: {outcome:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_secret_that_would_be_a_dot_segment_is_refused() -> TestResult {
+    let outcome = placeholder_url("KEY", "..", "https://a.invalid/v1/KEY/x")?;
+
+    assert!(outcome.is_err(), "{outcome:?}");
+    Ok(())
+}
+
+#[test]
+fn unsendable_header_credentials_fail_without_echoing_the_secret() -> TestResult {
+    for (header, secret) in [("Host", SECRET),
+                             ("Cookie", SECRET),
+                             ("X-API-Key", "s3cr3t\r\nX: 1")]
+    {
+        let spec = AuthSpec { kind: AuthKind::Header { header: header.to_owned(), },
+                              ..header_spec(true) };
+        let mut url = Url::parse("https://a.invalid/")?;
+
+        let outcome = auth(&spec, Some(secret)).apply(&mut url);
+
+        let message = outcome.err().ok_or("the credential was accepted")?;
+        assert!(!message.contains("s3cr3t"), "{message}");
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_credentials_file_yields_no_secret() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("credentials.json");
+    std::fs::write(&path, "{\"p\": 5")?;
+
+    assert_eq!(DefaultCredentialStore::new(Some(path)).lookup("p", |_| None),
+               None);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn credentials_file_must_not_be_a_symlink() -> TestResult {
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("target.json");
+    let link = dir.path().join("credentials.json");
+    std::fs::write(&target, r#"{"p": "key"}"#)?;
+    std::os::unix::fs::symlink(&target, &link)?;
+
+    assert_eq!(DefaultCredentialStore::new(Some(link)).lookup("p", |_| None),
+               None);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn restricting_the_credentials_file_adds_no_permissions() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("credentials.json");
+    std::fs::write(&path, r#"{"p": "key"}"#)?;
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444))?;
+
+    let secret = DefaultCredentialStore::new(Some(path.clone())).lookup("p", |_| None);
+
+    assert_eq!(secret.as_deref(), Some("key"));
+    assert_eq!(std::fs::metadata(&path)?.permissions().mode() & 0o777,
+               0o400);
     Ok(())
 }
 

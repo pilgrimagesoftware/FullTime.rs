@@ -41,7 +41,7 @@ becomes `_`), else from `credentials.json` in the app's config directory
 { "plugin-id": "your-key" }
 ```
 
-On Unix the file is restricted to its owner (`0600`) when read.
+On Unix it must be a regular file (not a symlink) and is restricted to its owner when read.
 
 ## Architecture
 

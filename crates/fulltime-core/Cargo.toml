@@ -43,6 +43,9 @@ anyhow = { version = "1.0.104" }
 wasmtime-wasi = { version = "48", default-features = false, features = ["p2"] }
 serde = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [features]
 # Enables Sentry crash/error reporting. Compiled in only for CI-built release
 # artifacts; source builds (`cargo build`/`cargo test`/`cargo run` with no

@@ -40,8 +40,8 @@ use bindings::Plugin;
 pub use bindings::fulltime::plugin_api::errors::ProviderError;
 pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, FixtureStatus, Standings};
 pub use error::PluginHostError;
-use fulltime_plugin_api::{AuthKind, INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
-use host_impl::{HostState, header_auth_client, scoped_client};
+use fulltime_plugin_api::{INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
+use host_impl::{HostState, authenticated_client, scoped_client};
 use tokio::task::AbortHandle;
 use tokio::time::MissedTickBehavior;
 use wasmtime::component::{Component, HasSelf, Linker};
@@ -228,9 +228,9 @@ impl PluginHost {
             }
                                                                      })?;
 
-        let client = match manifest.auth.as_ref().map(|auth| &auth.kind) {
-                         Some(AuthKind::Header { .. }) => header_auth_client(REQUEST_TIMEOUT),
-                         _ => scoped_client(manifest.network_hosts.clone(), REQUEST_TIMEOUT),
+        let client = match manifest.auth {
+                         Some(_) => authenticated_client(REQUEST_TIMEOUT),
+                         None => scoped_client(manifest.network_hosts.clone(), REQUEST_TIMEOUT),
                      }.map_err(|source| PluginHostError::HttpClient { plugin_id:
                                                                           manifest.id.clone(),
                                                                       source })?;

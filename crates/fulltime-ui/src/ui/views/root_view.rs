@@ -274,12 +274,11 @@ impl Render for RootView {
         let fetch_error = self.last_fetch_error
                               .clone()
                               .filter(|_| {
-                                  !is_loading
-                                  && matches!(active_screen,
-                                              AppScreen::Standings
-                                              | AppScreen::Match
-                                              | AppScreen::History
-                                              | AppScreen::Team)
+                                  matches!(active_screen,
+                                           AppScreen::Standings
+                                           | AppScreen::Match
+                                           | AppScreen::History
+                                           | AppScreen::Team)
                               })
                               .map(|message| render_fetch_error_banner(&colors, message, cx));
 
@@ -314,7 +313,9 @@ impl Render for RootView {
                                     | AppScreen::Match
                                     | AppScreen::History
                                     | AppScreen::Team
-                                        if is_loading =>
+                                        if is_loading
+                                           && data.standings.is_none()
+                                           && data.matches.is_empty() =>
                                     {
                                         render_loading_screen(&colors, active_screen, cx)
                                     }

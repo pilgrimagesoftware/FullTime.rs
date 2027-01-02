@@ -13,7 +13,8 @@ use crate::ui::plugin_manager::{
 };
 use crate::ui::views::competition_data::CompetitionData;
 
-/// Serves competitions `a`, `b` and `broken` (which has no standings), each
+/// Serves competitions `a`, `b`, `broken` (which has no standings) and `flaky`
+/// (which only succeeds once), each
 /// with three matchdays of which the second is current, and logs which
 /// competitions had standings fetched. Plugin `other` starts disabled.
 struct FakeManager {
@@ -45,10 +46,10 @@ impl PluginManager for FakeManager {
     }
 
     fn competitions(&mut self, _plugin_id: &str) -> Vec<CompetitionSummary> {
-        ["a", "b", "broken"].into_iter()
-                            .map(|id| CompetitionSummary { id:   id.into(),
-                                                           name: id.into(), })
-                            .collect()
+        ["a", "b", "broken", "flaky"].into_iter()
+                                     .map(|id| CompetitionSummary { id:   id.into(),
+                                                                    name: id.into(), })
+                                     .collect()
     }
 
     fn fetch_standings(&mut self, _plugin_id: &str, competition_id: &str)
@@ -56,16 +57,19 @@ impl PluginManager for FakeManager {
         if let Ok(mut fetched) = self.fetched.lock() {
             fetched.push(competition_id.into());
         }
-        if competition_id == "broken" {
+        if competition_id == "broken" || self.is_down(competition_id) {
             return Err("boom".into());
         }
         Ok(StandingsSnapshot { competition_name: competition_id.into(),
                                rows:             Vec::new(), })
     }
 
-    fn fetch_fixtures(&mut self, _plugin_id: &str, _competition_id: &str)
+    fn fetch_fixtures(&mut self, _plugin_id: &str, competition_id: &str)
                       -> Result<Vec<FixtureSnapshot>, String> {
         use FixtureStatusSnapshot::{Finished, Scheduled};
+        if self.is_down(competition_id) {
+            return Err("boom".into());
+        }
         Ok((1..).zip([Finished, Scheduled, Scheduled])
                 .map(|(day, status)| fixture(day, status))
                 .collect())
@@ -74,6 +78,15 @@ impl PluginManager for FakeManager {
     fn fetch_results(&mut self, _plugin_id: &str, _competition_id: &str)
                      -> Result<Vec<FixtureSnapshot>, String> {
         Ok(Vec::new())
+    }
+}
+
+impl FakeManager {
+    fn is_down(&self, competition_id: &str) -> bool {
+        competition_id == "flaky"
+        && self.fetched
+               .lock()
+               .is_ok_and(|fetched| fetched.iter().filter(|id| *id == "flaky").count() > 1)
     }
 }
 
@@ -197,6 +210,38 @@ fn refresh_shortcut_fetches_once_and_is_ignored_while_loading(cx: &mut TestAppCo
             view.refresh_competition(cx);
             assert_eq!(view.fetch_generation, generation + 2);
         });
+}
+
+#[gpui_kit::test]
+fn failed_refresh_keeps_the_data_and_selections(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    view.update(cx, |view, cx| view.select_competition("flaky".into(), cx));
+    cx.run_until_parked();
+    let state = |view: &RootView| {
+        (view.competition_data.name().to_owned(),
+         view.competition_data.matches.len(),
+         view.selected_team_id.clone(),
+         view.selected_fixture_id.clone(),
+         view.selected_matchday_index,
+         view.history_open_rows.clone())
+    };
+    let before = view.update(cx, |view, cx| {
+                         view.open_team("h".into(), cx);
+                         view.open_match("m1".into(), cx);
+                         view.step_matchday(1, cx);
+                         view.toggle_history_row(0, cx);
+                         state(view)
+                     });
+
+    view.update(cx, |view, cx| {
+            view.refresh_competition(cx);
+            assert!(view.is_loading());
+            assert_eq!(state(view), before);
+        });
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| state(view)), before);
+    assert_eq!(last_error(&view, cx).as_deref(), Some("boom"));
 }
 
 #[gpui_kit::test]

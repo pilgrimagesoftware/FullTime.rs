@@ -95,11 +95,17 @@ pub fn team_recent_form(matches: &[FixtureSnapshot], team_id: &str) -> Vec<FormR
     form
 }
 
+/// All of `team_id`'s fixtures, in the order of `matches`.
+pub fn all_team_fixtures<'a>(matches: &'a [FixtureSnapshot], team_id: &str)
+                             -> Vec<&'a FixtureSnapshot> {
+    matches.iter().filter(|f| involves(f, team_id)).collect()
+}
+
 /// Up to `limit` of `team_id`'s fixtures around "now": recent results followed
 /// by what's next.
 pub fn team_fixtures<'a>(matches: &'a [FixtureSnapshot], team_id: &str, limit: usize)
                          -> Vec<&'a FixtureSnapshot> {
-    let own: Vec<&FixtureSnapshot> = matches.iter().filter(|f| involves(f, team_id)).collect();
+    let own = all_team_fixtures(matches, team_id);
     let next = own.iter()
                   .position(|f| f.status != FixtureStatusSnapshot::Finished)
                   .unwrap_or(own.len());
@@ -250,6 +256,17 @@ mod tests {
         assert_eq!(ids(&team_fixtures(&matches[..5], "a", 5)),
                    ["m1", "m2", "m3", "m4", "m5"]);
         assert!(team_fixtures(&matches, "c", 5).is_empty());
+    }
+
+    #[test]
+    fn all_team_fixtures_keeps_every_match_of_the_club_in_order() {
+        let mut matches: Vec<_> = (1..=7).map(|day| fixture(day, Scheduled, None)).collect();
+        matches[1].home_team_id = "c".to_owned();
+        matches[1].away_team_id = "d".to_owned();
+
+        assert_eq!(ids(&all_team_fixtures(&matches, "a")),
+                   ["m1", "m3", "m4", "m5", "m6", "m7"]);
+        assert!(all_team_fixtures(&matches, "x").is_empty());
     }
 
     #[test]

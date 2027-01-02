@@ -41,6 +41,7 @@ impl RootView {
         self.competition_data = Rc::default();
         // Selections and open rows refer to the previous competition.
         self.selected_team_id = None;
+        self.team_show_all_fixtures = false;
         self.selected_fixture_id = None;
         self.selected_matchday_index = None;
         self.history_open_rows.clear();

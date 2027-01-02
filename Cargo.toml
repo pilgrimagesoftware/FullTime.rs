@@ -15,7 +15,7 @@ exclude = ["plugins/bundesliga"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "FullTime desktop frontend in Rust"
 license = "MIT"

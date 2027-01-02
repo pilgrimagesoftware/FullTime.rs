@@ -2,7 +2,7 @@
 
 - [x] 1.1 Bump `fulltime-plugin-api` to `"0.4.0"` in `crates/fulltime-core/Cargo.toml` and `crates/fulltime-plugin-fixture/Cargo.toml`, and update `Cargo.lock`.
 - [x] 1.2 Sync vendored `wit/data-provider.wit` in `crates/fulltime-core` with `fulltime-plugin-api 0.4.0` (`Team.logo_url`) and update `crates/fulltime-plugin-fixture` (`schema_version = "2.0"`, `logo_url: None`).
-- [ ] 1.3 Update `plugins/bundesliga` submodule to the Bundesliga `0.4.0` commit on `origin/develop` (if merged) so `discover_bundled_finds_and_loads_the_real_bundesliga_plugin` passes with `SCHEMA_VERSION 2.0`.
+- [x] 1.3 Update `plugins/bundesliga` submodule to the Bundesliga `0.4.0` commit on `origin/develop` (if merged) so `discover_bundled_finds_and_loads_the_real_bundesliga_plugin` passes with `SCHEMA_VERSION 2.0`.
 
 ## 2. Host Credential Store & Injection
 
@@ -14,4 +14,4 @@
 ## 3. Security Tests & Verification
 
 - [x] 3.1 Add `crates/fulltime-core/src/plugin_host/auth_tests.rs` testing: header injection reaches mock server, redirects refused when header auth is active, missing required key fails without hitting server, optional auth proceeds unauthenticated, `UrlPlaceholder` substitutes in path & query, `UrlPlaceholder` `default` satisfies `required`, `UrlPlaceholder` cannot rewrite URL authority/host, and configured secrets are scrubbed (`[REDACTED]`) from error messages.
-- [ ] 3.2 Run `make all` (`fmt-check`, `size-check`, `declared-check`, `pins-check`, `lint`, `test`, `build`) with zero warnings (all Rust files <= 500 lines; `unsafe_code`/`expect_used`/`unwrap_used` denied).
+- [x] 3.2 Run `make all` (`fmt-check`, `size-check`, `declared-check`, `pins-check`, `lint`, `test`, `build`) with zero warnings (all Rust files <= 500 lines; `unsafe_code`/`expect_used`/`unwrap_used` denied).

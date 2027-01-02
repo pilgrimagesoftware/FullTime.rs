@@ -5,6 +5,7 @@ use gpui_kit::{App, Context, SharedString, Window};
 use rust_i18n::t;
 
 use super::RootView;
+use crate::data::preferences::PreferencesStore;
 use crate::ui::plugin_manager::PluginManagerHandle;
 use crate::ui::views::components::league_selector::{
     CompetitionItem, LeagueItem, competition_index, league_index,
@@ -35,10 +36,36 @@ pub(super) fn fallback(leagues: &[LeagueItem], cx: &App) -> Option<SharedString>
 }
 
 impl RootView {
+    /// Selects the saved league and competition if they're still offered,
+    /// otherwise the first of each.
+    pub(super) fn restore_selection(&mut self, leagues: &[LeagueItem], window: &mut Window,
+                                    cx: &mut Context<Self>) {
+        let saved = cx.try_global::<PreferencesStore>()
+                      .map(|store| store.preferences().clone())
+                      .unwrap_or_default();
+        let saved_plugin = saved.selected_plugin_id
+                                .filter(|id| league_index(leagues, id).is_some());
+
+        if let Some(plugin_id) = saved_plugin {
+            let competition_id = saved.selected_competition_id;
+            self.select_league_with_competition(plugin_id, competition_id, window, cx);
+        }
+        else if let Some(league) = leagues.first() {
+            self.select_league(league.plugin_id.clone(), window, cx);
+        }
+    }
+
     /// Selects `plugin_id` as the active league, auto-selecting its most
     /// recent competition, and fetches that competition's data.
     pub fn select_league(&mut self, plugin_id: String, window: &mut Window,
                          cx: &mut Context<Self>) {
+        self.select_league_with_competition(plugin_id, None, window, cx);
+    }
+
+    /// Like [`Self::select_league`], but picks `preferred` if that league
+    /// offers it.
+    fn select_league_with_competition(&mut self, plugin_id: String, preferred: Option<String>,
+                                      window: &mut Window, cx: &mut Context<Self>) {
         let leagues = available(cx);
         let competitions: Vec<CompetitionItem> =
             cx.try_global::<PluginManagerHandle>()
@@ -49,8 +76,11 @@ impl RootView {
               .collect();
 
         let league_ix = league_index(&leagues, &plugin_id);
-        let competition_id = competitions.first()
-                                         .map(|competition| competition.id.clone());
+        let competition_id = preferred.filter(|id| competition_index(&competitions, id).is_some())
+                                      .or_else(|| {
+                                          competitions.first()
+                                                      .map(|competition| competition.id.clone())
+                                      });
         let competition_ix = competition_id.as_deref()
                                            .and_then(|id| competition_index(&competitions, id));
 
@@ -64,6 +94,7 @@ impl RootView {
 
         self.selected_plugin_id = Some(plugin_id);
         self.selected_competition_id = competition_id;
+        self.save_selection(cx);
         self.refetch_competition(cx);
     }
 
@@ -89,6 +120,7 @@ impl RootView {
             (None, None) => {
                 self.selected_plugin_id = None;
                 self.selected_competition_id = None;
+                self.save_selection(cx);
                 self.competition_combobox.update(cx, |state, cx| {
                                              state.set_items(SearchableVec::new(Vec::new()),
                                                              window,

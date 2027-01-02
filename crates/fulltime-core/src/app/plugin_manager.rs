@@ -202,7 +202,7 @@ impl PluginManager for FulltimePluginManager {
 /// macOS (matching `logging::platform_log_dir`'s bundle-identifier
 /// convention, but under Application Support rather than Logs), or the
 /// platform-equivalent local-data directory elsewhere.
-fn app_data_dir() -> PathBuf {
+pub(super) fn app_data_dir() -> PathBuf {
     #[cfg(target_os = "macos")]
     {
         dirs::home_dir().map(|home| {

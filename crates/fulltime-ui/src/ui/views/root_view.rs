@@ -23,6 +23,7 @@ use gpui_kit::{
     Context, Entity, FocusHandle, Render, SharedString, Subscription, Task, Window, div, px,
 };
 
+use crate::data::preferences::{PreferencesStore, UserPreferences};
 use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::actions::RefreshCompetition;
 use crate::ui::activity::ActivityControllerHandle;
@@ -161,12 +162,9 @@ impl RootView {
 
         window.focus(&view.focus_handle, cx);
 
-        // Auto-select the first available league/competition, if any, so
-        // the Standings screen shows real data immediately rather than
-        // requiring the user to open the selector first.
-        if let Some(league) = league_items.into_iter().next() {
-            view.select_league(league.plugin_id, window, cx);
-        }
+        // Select the saved league, or else the first one, so the Standings
+        // screen shows real data without opening the selector first.
+        view.restore_selection(&league_items, window, cx);
 
         view
     }
@@ -195,6 +193,7 @@ impl RootView {
     /// fetches its data.
     pub fn select_competition(&mut self, competition_id: String, cx: &mut Context<Self>) {
         self.selected_competition_id = Some(competition_id);
+        self.save_selection(cx);
         self.refetch_competition(cx);
     }
 
@@ -253,7 +252,24 @@ impl RootView {
               crate::data::theme::apply_theme_colors(theme, &next_theme.colors);
           });
         cx.set_global(next_theme);
+        Self::save_preferences(cx, |preferences| preferences.theme = next_key);
         cx.notify();
+    }
+
+    fn save_selection(&self, cx: &mut Context<Self>) {
+        let plugin_id = self.selected_plugin_id.clone();
+        let competition_id = self.selected_competition_id.clone();
+        Self::save_preferences(cx, |preferences| {
+            preferences.selected_plugin_id = plugin_id;
+            preferences.selected_competition_id = competition_id;
+        });
+    }
+
+    /// Does nothing if no [`PreferencesStore`] is installed.
+    fn save_preferences(cx: &mut Context<Self>, mutate: impl FnOnce(&mut UserPreferences)) {
+        if cx.has_global::<PreferencesStore>() {
+            cx.global_mut::<PreferencesStore>().update(mutate);
+        }
     }
 }
 

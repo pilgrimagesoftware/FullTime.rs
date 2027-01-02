@@ -4,7 +4,9 @@ use std::sync::{Arc, Mutex};
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::RootView;
-use crate::data::theme::FullTimeTheme;
+use crate::data::preferences::test_dir::TestDir;
+use crate::data::preferences::{PreferencesStore, UserPreferences};
+use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::actions::{REFRESH_KEY, bind_refresh_key};
 use crate::ui::activity::{self, ActivitySnapshot, Status};
 use crate::ui::plugin_manager::{
@@ -12,6 +14,7 @@ use crate::ui::plugin_manager::{
     PluginManagerHandle, PluginSummary, StandingsSnapshot,
 };
 use crate::ui::views::competition_data::CompetitionData;
+use crate::util::init::saved_theme;
 
 /// Serves competitions `a`, `b`, `broken` (which has no standings) and `flaky`
 /// (which only succeeds once), each
@@ -297,4 +300,95 @@ fn switching_competition_clears_the_matchday_selection(cx: &mut TestAppContext) 
         });
 
     assert_eq!(selected(&view, cx), None);
+}
+
+/// [`setup`] with a preferences store on `dir`, saved as `saved` beforehand.
+fn setup_saved<'a>(cx: &'a mut TestAppContext, dir: &TestDir, saved: UserPreferences)
+                   -> (Entity<RootView>, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+          let mut store = PreferencesStore::load_from_file(dir.file());
+          store.update(|preferences| *preferences = saved);
+          cx.set_global(store);
+      });
+    let (view, cx, _) = setup(cx);
+    (view, cx)
+}
+
+fn preferences(theme: ThemeKey, plugin: &str, competition: &str) -> UserPreferences {
+    UserPreferences { theme,
+                      selected_plugin_id: Some(plugin.into()),
+                      selected_competition_id: Some(competition.into()) }
+}
+
+/// What a relaunch would read back.
+fn on_disk(dir: &TestDir) -> UserPreferences {
+    PreferencesStore::load_from_file(dir.file()).preferences()
+                                                .clone()
+}
+
+fn selection(view: &Entity<RootView>, cx: &mut VisualTestContext)
+             -> (Option<String>, Option<String>) {
+    view.read_with(cx, |view, _| {
+            (view.selected_plugin_id.clone(), view.selected_competition_id.clone())
+        })
+}
+
+#[gpui_kit::test]
+fn startup_restores_the_saved_theme_and_selection(cx: &mut TestAppContext) {
+    let dir = TestDir::new();
+    let (view, cx) = setup_saved(cx, &dir, preferences(ThemeKey::PitchNight, "fake", "b"));
+    cx.run_until_parked();
+
+    assert_eq!(cx.update(|_, cx| saved_theme(cx).key), ThemeKey::PitchNight);
+    assert_eq!(selection(&view, cx),
+               (Some("fake".into()), Some("b".into())));
+    assert_eq!(shown(&view, cx), "b");
+}
+
+#[gpui_kit::test]
+fn unavailable_saved_plugin_ignores_its_competition(cx: &mut TestAppContext) {
+    let dir = TestDir::new();
+    // `other` starts disabled; `b` also exists under `fake` but belongs to it.
+    let (view, cx) = setup_saved(cx, &dir, preferences(ThemeKey::Pitch, "other", "b"));
+
+    assert_eq!(selection(&view, cx),
+               (Some("fake".into()), Some("a".into())));
+}
+
+#[gpui_kit::test]
+fn unavailable_saved_competition_falls_back_to_the_first(cx: &mut TestAppContext) {
+    let dir = TestDir::new();
+    let (view, cx) = setup_saved(cx, &dir, preferences(ThemeKey::Pitch, "fake", "gone"));
+
+    assert_eq!(selection(&view, cx),
+               (Some("fake".into()), Some("a".into())));
+}
+
+#[gpui_kit::test]
+fn theme_and_selection_changes_are_saved(cx: &mut TestAppContext) {
+    let dir = TestDir::new();
+    let (view, cx) = setup_saved(cx, &dir, UserPreferences::default());
+    assert_eq!(on_disk(&dir), preferences(ThemeKey::Pitch, "fake", "a"));
+
+    view.update(cx, |view, cx| {
+            view.toggle_theme(cx);
+            view.select_competition("b".into(), cx);
+        });
+    assert_eq!(on_disk(&dir),
+               preferences(ThemeKey::PitchNight, "fake", "b"));
+
+    view.update_in(cx, |view, window, cx| {
+            view.set_plugin_enabled("other", true, window, cx);
+            view.select_league("other".into(), window, cx);
+        });
+    assert_eq!(on_disk(&dir),
+               preferences(ThemeKey::PitchNight, "other", "a"));
+
+    view.update_in(cx, |view, window, cx| {
+            view.set_plugin_enabled("other", false, window, cx);
+            view.set_plugin_enabled("fake", false, window, cx);
+        });
+    assert_eq!(on_disk(&dir),
+               UserPreferences { theme: ThemeKey::PitchNight,
+                                 ..UserPreferences::default() });
 }

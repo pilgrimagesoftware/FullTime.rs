@@ -8,6 +8,7 @@
 //! see `openspec/changes/ui-skeleton/design.md`.
 
 use gpui_kit::{Hsla, Pixels, SharedString, hsla, px};
+use serde::{Deserialize, Serialize};
 
 const DEFAULT_BODY_FONT: &str = "Zilla Slab";
 const DEFAULT_HEADING_FONT: &str = "Sora";
@@ -51,7 +52,8 @@ pub struct ColorTokens {
 }
 
 /// Identifies one of the two named themes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ThemeKey {
     #[default]
     Pitch,
@@ -170,9 +172,14 @@ impl FullTimeTheme {
                radius: RadiusTokens::default() }
     }
 
+    /// Constructs the theme for `key` with the default fonts.
+    pub fn for_key(key: ThemeKey) -> Self {
+        Self::new(key, FontSelections::default())
+    }
+
     /// Returns the default theme (Pitch, default fonts).
     pub fn default_theme() -> Self {
-        Self::new(ThemeKey::Pitch, FontSelections::default())
+        Self::for_key(ThemeKey::Pitch)
     }
 }
 

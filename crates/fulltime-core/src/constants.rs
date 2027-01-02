@@ -68,5 +68,7 @@ pub const MAX_PLUGIN_RESOURCES: usize = 10;
 pub const GITHUB_API_BASE: &str = "https://api.github.com";
 /// `User-Agent` of update checks; GitHub rejects requests without one.
 pub const UPDATE_USER_AGENT: &str = concat!("FullTime/", env!("CARGO_PKG_VERSION"));
+/// Largest release description an update check reads.
+pub const MAX_RELEASE_BYTES: usize = 256 * 1024;
 /// Total time for one plugin update check.
 pub const UPDATE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);

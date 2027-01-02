@@ -10,27 +10,40 @@ use fulltime_plugin_api::UpdateSource;
 use super::update::{
     AvailableUpdates, UpdateCandidate, check_for_updates, parse_version, update_client,
 };
+use crate::constants::MAX_RELEASE_BYTES;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
+/// A complete HTTP response with a `content-length`.
+fn reply(status: &str, body: &str) -> String {
+    format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{body}",
+            body.len())
+}
+
 /// Answers one request with `status` and `body`, handing back the request head.
-fn serve(status: &'static str, body: &'static str)
-         -> Result<(String, Receiver<String>), std::io::Error> {
+fn serve(status: &str, body: &str) -> Result<(String, Receiver<String>), std::io::Error> {
+    serve_raw(vec![reply(status, body)])
+}
+
+/// Answers successive connections with `responses`, handing back each request
+/// head.
+fn serve_raw(responses: Vec<String>) -> Result<(String, Receiver<String>), std::io::Error> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let base = format!("http://{}", listener.local_addr()?);
     let (sender, receiver) = channel();
     std::thread::spawn(move || {
-        let Ok((mut stream, _)) = listener.accept()
-        else {
-            return;
-        };
-        let mut buffer = [0; 4096];
-        let read = stream.read(&mut buffer).unwrap_or(0);
-        drop(sender.send(String::from_utf8_lossy(&buffer[..read]).into_owned()));
-        drop(write!(stream,
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
-                     content-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()));
+        for response in responses {
+            let Ok((mut stream, _)) = listener.accept()
+            else {
+                return;
+            };
+            let mut buffer = [0; 4096];
+            let read = stream.read(&mut buffer).unwrap_or(0);
+            drop(sender.send(String::from_utf8_lossy(&buffer[..read]).into_owned()));
+            // The client may hang up early on a body it refuses.
+            drop(stream.write_all(response.as_bytes()));
+        }
     });
     Ok((base, receiver))
 }
@@ -124,5 +137,49 @@ fn an_unreachable_or_silent_server_reports_no_update() -> TestResult {
 
     drop(silent);
     assert_eq!(check(silent_base, "1.0.0", Duration::from_secs(5))?, None);
+    Ok(())
+}
+
+#[test]
+fn an_oversized_release_is_rejected_with_or_without_a_declared_length() -> TestResult {
+    let body = format!(r#"{{"tag_name":"v9.0.0","body":"{}"}}"#,
+                       "x".repeat(MAX_RELEASE_BYTES));
+    let undeclared = format!("HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n{body}");
+    for response in [reply("200 OK", &body), undeclared] {
+        let (base, _request) = serve_raw(vec![response])?;
+        assert_eq!(check(base, "1.0.0", Duration::from_secs(5))?, None);
+    }
+    Ok(())
+}
+
+fn redirect_to(location: &str) -> String {
+    format!("HTTP/1.1 301 Moved Permanently\r\nlocation: {location}\r\ncontent-length: 0\r\n\
+             connection: close\r\n\r\n")
+}
+
+#[test]
+fn a_redirect_within_the_origin_is_followed_without_a_referer() -> TestResult {
+    let (base, requests) = serve_raw(vec![redirect_to("/repositories/1/releases/latest"),
+                                          reply("200 OK", r#"{"tag_name":"v1.1.0"}"#)])?;
+
+    let latest = check(base, "1.0.0", Duration::from_secs(5))?;
+
+    assert_eq!(latest.as_deref(), Some("1.1.0"));
+    requests.recv()?;
+    let followed = requests.recv()?.to_lowercase();
+    assert!(followed.starts_with("get /repositories/1/releases/latest "),
+            "{followed}");
+    assert!(!followed.contains("referer:"), "{followed}");
+    Ok(())
+}
+
+#[test]
+fn a_redirect_to_another_origin_is_refused() -> TestResult {
+    let (elsewhere, reached) = serve("200 OK", r#"{"tag_name":"v9.0.0"}"#)?;
+    let (base, _request) = serve_raw(vec![redirect_to(&elsewhere)])?;
+
+    assert_eq!(check(base, "1.0.0", Duration::from_secs(5))?, None);
+    assert!(reached.try_recv().is_err(),
+            "the other origin was contacted");
     Ok(())
 }

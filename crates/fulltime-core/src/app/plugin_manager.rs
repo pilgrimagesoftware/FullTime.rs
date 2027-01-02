@@ -230,6 +230,10 @@ pub(super) fn app_data_dir() -> PathBuf {
 /// Plugins screen shows them. Never delays startup; the request task ends with
 /// the host's runtime.
 fn start_update_check(cx: &mut App, host: &PluginHost, registry: &PluginRegistry) {
+    let candidates = registry.update_candidates();
+    if candidates.is_empty() {
+        return;
+    }
     let client = match update_client(UPDATE_CHECK_TIMEOUT) {
         Ok(client) => client,
         Err(error) => {
@@ -239,7 +243,7 @@ fn start_update_check(cx: &mut App, host: &PluginHost, registry: &PluginRegistry
     };
     let check = host.spawn(check_for_updates(client,
                                              GITHUB_API_BASE.to_owned(),
-                                             registry.update_candidates(),
+                                             candidates,
                                              registry.updates().clone()));
     cx.spawn(async move |cx| {
           if check.await.is_ok() {

@@ -92,7 +92,7 @@ impl HostState {
                                response.status()));
         }
 
-        read_capped(response).await.map_err(|reason| {
+        read_capped(response, MAX_RESPONSE_BYTES).await.map_err(|reason| {
                                        format!("reading response body from {url:?} failed: {reason}")
                                    })
     }
@@ -161,17 +161,18 @@ fn check_url(url: &Url, allowed_hosts: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Reads the body, giving up as soon as it passes [`MAX_RESPONSE_BYTES`].
-async fn read_capped(mut response: reqwest::Response) -> Result<Vec<u8>, String> {
-    let too_large = || format!("response body exceeds {MAX_RESPONSE_BYTES} bytes");
+/// Reads the body, giving up as soon as it passes `limit` bytes.
+pub(super) async fn read_capped(mut response: reqwest::Response, limit: usize)
+                                -> Result<Vec<u8>, String> {
+    let too_large = || format!("response body exceeds {limit} bytes");
     if response.content_length()
-               .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+               .is_some_and(|length| length > limit as u64)
     {
         return Err(too_large());
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|err| describe(&err))? {
-        if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
+        if body.len() + chunk.len() > limit {
             return Err(too_large());
         }
         body.extend_from_slice(&chunk);

@@ -8,10 +8,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use fulltime_plugin_api::UpdateSource;
+use reqwest::Url;
+use reqwest::redirect::Policy;
 use semver::Version;
 use serde::Deserialize;
 
-use crate::constants::UPDATE_USER_AGENT;
+use super::host_impl::read_capped;
+use crate::constants::{MAX_REDIRECTS, MAX_RELEASE_BYTES, UPDATE_USER_AGENT};
 
 /// Newer versions found so far, by plugin id. Shared with the check task, so
 /// reading it never waits on the network.
@@ -57,6 +60,12 @@ enum UpdateError {
     InvalidTag(String),
     #[error("unsupported update source {0}")]
     Unsupported(UpdateSource),
+    #[error("invalid API base URL {0:?}")]
+    ApiBase(String),
+    #[error("{0}")]
+    Body(String),
+    #[error("release description is not valid JSON: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 #[derive(Deserialize)]
@@ -78,30 +87,55 @@ fn is_newer(latest: &Version, installed: &Version) -> bool {
     latest.cmp_precedence(installed).is_gt() && (latest.pre.is_empty() || !installed.pre.is_empty())
 }
 
-/// The HTTP client update checks use.
+/// The HTTP client update checks use. It follows redirects (a renamed
+/// repository) only within the origin first asked, and sends no `Referer`.
 ///
 /// # Errors
 /// Returns an error if the TLS backend can't be initialized.
 pub fn update_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    let same_origin = Policy::custom(|attempt| {
+        let origin = attempt.previous().first().map(Url::origin);
+        if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        }
+        else if origin == Some(attempt.url().origin()) {
+            attempt.follow()
+        }
+        else {
+            attempt.error("redirect leaves the origin")
+        }
+    });
     reqwest::Client::builder().user_agent(UPDATE_USER_AGENT)
+                              .redirect(same_origin)
+                              .referer(false)
                               .timeout(timeout)
                               .build()
 }
 
+/// `<api_base>/repos/<owner>/<repo>/releases/latest`, each part escaped.
+fn release_url(api_base: &str, owner: &str, repo: &str) -> Result<Url, UpdateError> {
+    let invalid = || UpdateError::ApiBase(api_base.to_owned());
+    let mut url = Url::parse(api_base).map_err(|_| invalid())?;
+    url.path_segments_mut()
+       .map_err(|()| invalid())?
+       .pop_if_empty()
+       .extend(["repos", owner, repo, "releases", "latest"]);
+    Ok(url)
+}
+
 async fn latest_release(client: &reqwest::Client, api_base: &str, source: &UpdateSource)
                         -> Result<Version, UpdateError> {
-    // `owner` and `repo` are validated by the manifest parser, so they can't
-    // change the URL's path.
     let UpdateSource::GitHub { owner, repo } = source
     else {
         return Err(UpdateError::Unsupported(source.clone()));
     };
-    let release: Release = client.get(format!("{api_base}/repos/{owner}/{repo}/releases/latest"))
-                                 .send()
-                                 .await?
-                                 .error_for_status()?
-                                 .json()
-                                 .await?;
+    let response = client.get(release_url(api_base, owner, repo)?)
+                         .send()
+                         .await?
+                         .error_for_status()?;
+    let body = read_capped(response, MAX_RELEASE_BYTES).await
+                                                       .map_err(UpdateError::Body)?;
+    let release: Release = serde_json::from_slice(&body)?;
     parse_version(&release.tag_name).ok_or(UpdateError::InvalidTag(release.tag_name))
 }
 

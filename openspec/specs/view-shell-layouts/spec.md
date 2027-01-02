@@ -98,3 +98,14 @@ When a league/competition plugin supplies standings, fixtures, or results, the S
 #### Scenario: Views fall back to empty-state mockup without plugin data
 - **WHEN** no plugin is loaded or the selected competition has no fetched standings/matches
 - **THEN** Match, History, Team, and the Standings matchday rail render their empty-state placeholder layouts without error
+
+### Requirement: Asynchronous competition data fetch
+When a competition is selected at startup or by switching competitions, the system SHALL fetch the competition's standings, fixtures, and results off the UI thread so the window remains interactive while data loads, and SHALL discard results from any fetch superseded by a newer selection.
+
+#### Scenario: Switching competitions keeps the UI responsive and updates on completion
+- **WHEN** the user selects a competition backed by a loaded plugin
+- **THEN** the UI remains responsive while the fetch executes in the background, and the views update with the fetched standings and matches once the fetch completes
+
+#### Scenario: Rapid competition switch discards stale results
+- **WHEN** a user selects competition A and then selects competition B before competition A's background fetch completes
+- **THEN** competition A's late-arriving result is discarded and the views display only competition B's data

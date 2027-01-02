@@ -17,9 +17,13 @@ and enabled/disabled state.
 
 ### Requirement: Enable/Disable Control
 The plugin management screen SHALL let a user enable or disable any registered plugin, and
-SHALL reflect the change immediately without requiring an app restart.
+SHALL reflect the change immediately in both the Plugins screen and the app's league and
+competition selectors without requiring an app restart.
 
 #### Scenario: User toggles a plugin's enabled state
 - **WHEN** a user disables an enabled plugin from the plugin management screen
-- **THEN** the host stops invoking that plugin, and the screen reflects the new state
-  immediately
+- **THEN** the host stops invoking that plugin, the Plugins screen reflects the new state immediately, and the league selector removes that plugin's league (switching to another enabled league or clearing the selection if none remain)
+
+#### Scenario: Enabling a plugin adds its league immediately
+- **WHEN** a user enables a previously disabled plugin from the plugin management screen
+- **THEN** the league selector immediately includes that plugin's league without restarting the app

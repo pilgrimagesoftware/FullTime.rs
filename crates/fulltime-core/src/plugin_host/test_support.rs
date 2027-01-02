@@ -33,7 +33,13 @@ fn compile_fixture() -> Fixture {
         return Err(format!("building fulltime-plugin-fixture failed: {status}").into());
     }
 
+    // Relative values resolve against the directory cargo ran in; an absolute
+    // one replaces `workspace_root` in the join.
+    let target_dir =
+        workspace_root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| {
+                                                                    "target".into()
+                                                                }));
     let manifest_path = workspace_root.join("crates/fulltime-plugin-fixture/manifest.toml");
-    let wasm_path = workspace_root.join("target/wasm32-wasip2/debug/fulltime_plugin_fixture.wasm");
+    let wasm_path = target_dir.join("wasm32-wasip2/debug/fulltime_plugin_fixture.wasm");
     Ok((manifest_path, wasm_path))
 }

@@ -1,5 +1,5 @@
 //! App-level UI state shared across the header and content-area views:
-//! which of the five screens is active, which league is selected, and
+//! which screen is active, which league is selected, and
 //! (for the Match screen) which detail tab is active.
 
 use rust_i18n::t;
@@ -14,6 +14,7 @@ pub enum AppScreen {
     History,
     Player,
     Team,
+    Stats,
     Plugins,
 }
 
@@ -24,8 +25,8 @@ impl AppScreen {
     pub const PRIMARY_NAV: [AppScreen; 5] = [AppScreen::Standings,
                                              AppScreen::Match,
                                              AppScreen::History,
-                                             AppScreen::Player,
-                                             AppScreen::Team];
+                                             AppScreen::Team,
+                                             AppScreen::Stats];
 
     /// Display label for the header's screen navigation control.
     pub fn label(self) -> String {
@@ -35,6 +36,7 @@ impl AppScreen {
             AppScreen::History => "screen.history",
             AppScreen::Player => "screen.player",
             AppScreen::Team => "screen.team",
+            AppScreen::Stats => "screen.stats",
             AppScreen::Plugins => "screen.plugins",
         };
         t!(key).to_string()

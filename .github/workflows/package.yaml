@@ -30,7 +30,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   SENTRY_ORG: pilgrimage-software
-  SENTRY_PROJECT: fulltime
+  SENTRY_PROJECT: full-time
 
 permissions:
   contents: write
@@ -85,11 +85,14 @@ jobs:
         with:
           targets: ${{ matrix.target }},wasm32-wasip2
 
-      # rust-toolchain.toml overrides `stable`, so add the target from the
-      # plugin's directory to reach the toolchain that builds it.
+      # rust-toolchain.toml overrides `stable`, and cargo-packager's build hook
+      # inherits the root's RUSTUP_TOOLCHAIN, so add the target to both the
+      # workspace and plugin toolchains.
       - name: Add plugin target
-        working-directory: plugins/bundesliga
-        run: rustup target add wasm32-wasip2
+        shell: bash
+        run: |
+          rustup target add wasm32-wasip2
+          (cd plugins/bundesliga && rustup target add wasm32-wasip2)
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -117,6 +120,23 @@ jobs:
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked
 
+      # cargo-packager 0.11.8 caches AppRun with mode 0764, which reaches the
+      # AppDir as 0744; appimagetool requires 0755. It skips the download when
+      # the file already exists, so seed the cache with the right mode.
+      - name: Pre-fetch AppRun
+        if: matrix.name == 'Linux'
+        run: |
+          apprun="$HOME/.cache/.cargo-packager/AppImage/AppRun-x86_64"
+          mkdir -p "$(dirname "$apprun")"
+          curl -fsSL -o "$apprun" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 0755 "$apprun"
+
+      # Not in before-packaging-command: Windows runs that under `cmd /C`.
+      - name: Vendor Bundesliga plugin
+        shell: bash
+        run: |
+          ./scripts/vendor-bundesliga-plugin.sh --release
+
       - name: Package
         # cargo-packager 0.11 does not resolve a workspace member's
         # `[package.metadata.packager]` when invoked from the workspace root
@@ -143,6 +163,8 @@ jobs:
           # This is unaffected by the working-directory change above - cargo
           # resolves the shared workspace target dir regardless of cwd.
           CARGO_BUILD_TARGET: ${{ matrix.target }}
+        # PowerShell (the Windows default) can't parse `\` continuations.
+        shell: bash
         run: |
           cargo packager \
             --release \
@@ -192,7 +214,9 @@ jobs:
           removeArtifacts: ${{ inputs.prerelease }}
           replacesArtifacts: true
           artifacts: dist/*
-          commit: ${{ inputs.ref || github.sha }}
+          # Only moving prerelease tags (nightly) set target_commitish; for an existing
+          # semver tag, ref is the tag name and GitHub rejects that with HTTP 422.
+          commit: ${{ inputs.prerelease && (inputs.ref || github.sha) || '' }}
           # Only applies when this step creates the release without notes.
           generateReleaseNotes: ${{ inputs.release_notes == '' && !inputs.prerelease }}
 

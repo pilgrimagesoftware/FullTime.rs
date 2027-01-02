@@ -18,10 +18,9 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global};
 /// Questions.
 const ACTIVITY_LOG_CAP: usize = 50;
 
-/// The final or in-flight state of an [`ActivityEntry`]. `InProgress`
-/// exists for a future asynchronous producer (e.g. a live data fetch); no
-/// producer today ever reaches it, since plugin load/enable/disable calls
-/// are synchronous and resolve before control returns to the caller.
+/// The final or in-flight state of an [`ActivityEntry`]. `InProgress` is
+/// used by asynchronous producers (competition data fetches); see
+/// [`ActivityController::start`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
     InProgress,
@@ -30,7 +29,7 @@ pub enum Status {
 }
 
 /// One recorded activity: a plugin load, a plugin enable/disable, or
-/// (later) a data fetch.
+/// a data fetch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivityEntry {
     pub id:          u64,
@@ -82,16 +81,41 @@ impl ActivityController {
         if self.entries.len() >= ACTIVITY_LOG_CAP {
             self.entries.pop_front();
         }
-        let is_failure = matches!(status, Status::Failed(_));
+        self.mark_unread_if_failed(&status);
         self.entries.push_back(ActivityEntry { id: self.next_id,
                                                label: label.into(),
                                                status,
                                                occurred_at: Utc::now() });
         self.next_id += 1;
-        if is_failure && !self.alerts_panel_open {
-            self.has_unread_alert = true;
+        cx.notify();
+    }
+
+    /// Records an `InProgress` entry and returns its id for
+    /// [`Self::finish`].
+    pub fn start(&mut self, label: impl Into<String>, cx: &mut Context<Self>) -> u64 {
+        let id = self.next_id;
+        self.record(label, Status::InProgress, cx);
+        id
+    }
+
+    /// Moves entry `id` to `status` in place. Does nothing if the entry has
+    /// already been evicted.
+    pub fn finish(&mut self, id: u64, status: Status, cx: &mut Context<Self>) {
+        if !self.entries.iter().any(|entry| entry.id == id) {
+            return;
+        }
+        self.mark_unread_if_failed(&status);
+        if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
+            entry.status = status;
+            entry.occurred_at = Utc::now();
         }
         cx.notify();
+    }
+
+    fn mark_unread_if_failed(&mut self, status: &Status) {
+        if matches!(status, Status::Failed(_)) && !self.alerts_panel_open {
+            self.has_unread_alert = true;
+        }
     }
 
     /// Tracks the alerts popover's open state; opening it clears the unread
@@ -101,6 +125,15 @@ impl ActivityController {
         if open {
             self.has_unread_alert = false;
         }
+        cx.notify();
+    }
+
+    /// Drops every `Failed` entry and the unread indicator; in-progress and
+    /// completed entries stay.
+    pub fn clear_alerts(&mut self, cx: &mut Context<Self>) {
+        self.entries
+            .retain(|entry| !matches!(entry.status, Status::Failed(_)));
+        self.has_unread_alert = false;
         cx.notify();
     }
 
@@ -209,5 +242,66 @@ mod tests {
         assert!(!controller.read_with(cx, |controller, _| {
                                controller.alert_history_snapshot().has_unread
                            }));
+    }
+
+    #[gpui_kit::test]
+    fn clearing_alerts_removes_only_failed_entries(cx: &mut TestAppContext) {
+        let controller = cx.new(|_| ActivityController::new());
+        controller.update(cx, |controller, cx| {
+                      controller.record("ok", Status::Complete, cx);
+                      controller.record("bad", Status::Failed("boom".into()), cx);
+                      controller.start("running", cx);
+                      controller.clear_alerts(cx);
+                  });
+
+        let alerts = controller.read_with(cx, |c, _| c.alert_history_snapshot());
+        let activity = controller.read_with(cx, |c, _| c.activity_snapshot());
+        assert!(alerts.entries.is_empty() && !alerts.has_unread);
+        let labels: Vec<_> = activity.entries.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(labels, ["running", "ok"]);
+    }
+
+    #[gpui_kit::test]
+    fn start_counts_in_progress_until_finished(cx: &mut TestAppContext) {
+        let controller = cx.new(|_| ActivityController::new());
+        let id = controller.update(cx, |controller, cx| controller.start("fetch", cx));
+        assert_eq!(controller.read_with(cx, |c, _| c.activity_snapshot().in_progress_count),
+                   1);
+
+        controller.update(cx, |controller, cx| {
+                      controller.finish(id, Status::Complete, cx)
+                  });
+
+        let snapshot = controller.read_with(cx, |c, _| c.activity_snapshot());
+        assert_eq!(snapshot.in_progress_count, 0);
+        assert_eq!(snapshot.entries.len(), 1);
+        assert_eq!(snapshot.entries[0].status, Status::Complete);
+    }
+
+    #[gpui_kit::test]
+    fn finishing_as_failed_marks_alerts_unread(cx: &mut TestAppContext) {
+        let controller = cx.new(|_| ActivityController::new());
+        controller.update(cx, |controller, cx| {
+                      let id = controller.start("fetch", cx);
+                      controller.finish(id, Status::Failed("boom".into()), cx);
+                  });
+
+        let snapshot = controller.read_with(cx, |c, _| c.alert_history_snapshot());
+        assert!(snapshot.has_unread);
+        assert_eq!(snapshot.entries.len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn finishing_an_evicted_entry_does_nothing(cx: &mut TestAppContext) {
+        let controller = cx.new(|_| ActivityController::new());
+        controller.update(cx, |controller, cx| {
+                      let id = controller.start("fetch", cx);
+                      for i in 0..ACTIVITY_LOG_CAP {
+                          controller.record(format!("entry-{i}"), Status::Complete, cx);
+                      }
+                      controller.finish(id, Status::Failed("late".into()), cx);
+                  });
+
+        assert!(!controller.read_with(cx, |c, _| c.alert_history_snapshot().has_unread));
     }
 }

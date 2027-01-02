@@ -9,7 +9,7 @@ set -euo pipefail
 # Debug builds of fulltime-core read assets/plugins/ from disk at runtime, so
 # no rebuild is needed after running this for local dev. Release/packaged
 # builds embed the files at compile time, so this must run before packaging
-# (see crates/fulltime-core/Cargo.toml's before-packaging-command).
+# (`make package` and .github/workflows/package.yaml run it first).
 #
 # Usage: scripts/vendor-bundesliga-plugin.sh [--release]
 
@@ -39,7 +39,10 @@ echo "Building Bundesliga plugin (--profile ${profile}, target wasm32-wasip2)...
   cargo build --profile "${profile}" --target wasm32-wasip2
 )
 
-wasm_path="${plugin_src}/target/wasm32-wasip2/${target_subdir}/fulltime_plugin_bundesliga.wasm"
+# A relative CARGO_TARGET_DIR resolves against the directory cargo ran in.
+target_dir="${CARGO_TARGET_DIR:-target}"
+[[ "${target_dir}" == /* ]] || target_dir="${plugin_src}/${target_dir}"
+wasm_path="${target_dir}/wasm32-wasip2/${target_subdir}/fulltime_plugin_bundesliga.wasm"
 manifest_path="${plugin_src}/manifest.toml"
 
 [[ -f "${wasm_path}" ]] || die "expected component not found at ${wasm_path}"

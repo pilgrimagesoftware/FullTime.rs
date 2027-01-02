@@ -8,15 +8,17 @@
 //! Selecting either updates `RootView`'s selection and triggers a live
 //! standings fetch - see `RootView::select_league`/`select_competition`.
 
-use gpui_kit::component::IndexPath;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::combobox::{Combobox, ComboboxState};
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use gpui_kit::component::{Disableable as _, IndexPath};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Entity, SharedString, div, px};
+use gpui_kit::{AnyElement, Context, Entity, SharedString, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;
 use crate::ui::plugin_manager::{CompetitionSummary, LeagueSummary};
+use crate::ui::views::root_view::RootView;
 
 /// A league combobox row: one entry per loaded plugin.
 #[derive(Debug, Clone, PartialEq)]
@@ -94,7 +96,8 @@ pub fn competition_index(items: &[CompetitionItem], competition_id: &str) -> Opt
 pub fn render_league_selector(colors: &ColorTokens,
                               league_combobox: &Entity<LeagueComboboxState>,
                               competition_combobox: &Entity<CompetitionComboboxState>,
-                              show_competition: bool, fallback_message: Option<SharedString>)
+                              show_competition: bool, fallback_message: Option<SharedString>,
+                              can_refresh: bool, cx: &mut Context<RootView>)
                               -> AnyElement {
     let content: AnyElement = if let Some(message) = fallback_message {
         div().text_size(px(12.0))
@@ -127,6 +130,14 @@ pub fn render_league_selector(colors: &ColorTokens,
          .border_b_1()
          .border_color(colors.border)
          .bg(colors.surface)
+         .justify_between()
          .child(content)
+         .child(Button::new("competition-refresh").ghost()
+                                                  .compact()
+                                                  .label(t!("league_selector.refresh").to_string())
+                                                  .disabled(!can_refresh)
+                                                  .on_click(cx.listener(|this, _event, _window, cx| {
+                                                                  this.refresh_competition(cx);
+                                                              })))
          .into_any_element()
 }

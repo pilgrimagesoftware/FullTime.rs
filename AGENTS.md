@@ -9,6 +9,12 @@ framework behind Zed) and `gpui-component`. Data comes from the OpenLigaDB REST 
 not yet wired into the UI). See `README.md` for the workspace layout, dev commands, and
 architecture overview.
 
+## Local Gate
+
+Run `make all` before pushing; `make fmt` formats with the pinned nightly (`RUSTFMT_NIGHTLY` in the
+`Makefile`). The gate rejects `.rs` files over 500 lines, source files not declared by their owning
+module, and workflow `uses:` not pinned to a 40-character commit SHA.
+
 ## Gotchas
 
 - GPUI, the platform layer, the component library and the default assets all come from `gpui-kit`

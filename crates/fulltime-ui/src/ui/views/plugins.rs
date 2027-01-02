@@ -9,10 +9,11 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, SharedString, div, px};
+use gpui_kit::{App, Context, SharedString, Window, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme};
+use crate::ui::activity::{ActivityControllerHandle, Status};
 use crate::ui::plugin_manager::{PluginManagerHandle, PluginSummary};
 use crate::ui::views::root_view::RootView;
 
@@ -45,7 +46,7 @@ pub fn render_plugins_screen(colors: &ColorTokens, cx: &mut Context<RootView>) -
                     .into_any_element();
     };
 
-    let mut plugins = handle.0.list();
+    let mut plugins = handle.lock().list();
     plugins.sort_by(|a, b| a.id.cmp(&b.id));
 
     if plugins.is_empty() {
@@ -77,22 +78,54 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
     let switch_id: SharedString = format!("plugin-toggle-{}", plugin.id).into();
 
     row_card(cx).child(div().flex()
-                           .flex_col()
-                           .gap(px(2.0))
-                           .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                       .child(plugin.id.clone()))
-                           .child(div().text_size(px(12.0))
-                                       .text_color(colors.text_tertiary)
-                                       .child(format!("v{}", plugin.version))))
-               .child(Switch::new(switch_id).checked(plugin.enabled)
-                                            .on_click(move |checked, _window, cx| {
-                                                if cx.has_global::<PluginManagerHandle>() {
-                                                    cx.update_global::<PluginManagerHandle, _>(|handle, cx| {
-                                                          handle.0.set_enabled(&id, *checked, cx);
-                                                      });
-                                                }
-                                                cx.refresh_windows();
-                                            }))
+                            .flex_col()
+                            .gap(px(2.0))
+                            .child(div().font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                        .child(plugin.id.clone()))
+                            .child(div().text_size(px(12.0))
+                                        .text_color(colors.text_tertiary)
+                                        .child(format!("v{}", plugin.version))))
+                .child(Switch::new(switch_id).checked(plugin.enabled)
+                                             .on_click(cx.listener(move |this,
+                                                                         checked,
+                                                                         window,
+                                                                         cx| {
+                                                 this.set_plugin_enabled(&id, *checked, window, cx);
+                                             })))
+}
+
+impl RootView {
+    /// Toggles a plugin and brings the league/competition selectors in line.
+    pub(crate) fn set_plugin_enabled(&mut self, id: &str, enabled: bool, window: &mut Window,
+                                     cx: &mut Context<Self>) {
+        toggle_plugin(id, enabled, cx);
+        self.refresh_leagues(window, cx);
+    }
+}
+
+/// Enables or disables `id` and records the outcome in the activity log.
+fn toggle_plugin(id: &str, enabled: bool, cx: &mut App) {
+    // The lock guard is a temporary, released before the activity update.
+    let Some(result) = cx.try_global::<PluginManagerHandle>()
+                         .map(|handle| handle.lock().set_enabled(id, enabled))
+    else {
+        return;
+    };
+    let Some(activity) = cx.try_global::<ActivityControllerHandle>()
+                           .map(|handle| handle.0.clone())
+    else {
+        return;
+    };
+
+    let (label, status) = match (result, enabled) {
+        (Ok(()), true) => (t!("activity.plugin_enabled", id = id), Status::Complete),
+        (Ok(()), false) => (t!("activity.plugin_disabled", id = id), Status::Complete),
+        (Err(error), true) => (t!("activity.plugin_enable_failed", id = id), Status::Failed(error)),
+        (Err(error), false) => {
+            (t!("activity.plugin_disable_failed", id = id), Status::Failed(error))
+        }
+    };
+    activity.update(cx, |controller, cx| controller.record(label, status, cx));
 }
 
 /// Bordered, rounded row card via `gpui_kit::component::group_box::GroupBox`,

@@ -20,16 +20,22 @@ cargo run -p fulltime-core
 # Build the workspace
 cargo build
 
-# Lint and format
-cargo clippy --all-targets
-cargo +nightly fmt
+# Format with the pinned nightly rustfmt
+make fmt
+
+# Full local gate (same as `make`)
+make all
 ```
+
+`make all` checks formatting, fails on any `.rs` file over 500 lines, any source file no module
+declares and any third-party workflow `uses:` not pinned to a commit SHA, then runs clippy, tests
+and the build.
 
 ## Architecture
 
 `fulltime-ui` is the reusable GPUI application crate: theming (`data/theme.rs`), the header
 nav (brand, league tabs, screen nav, light/dark toggle), and the five app screens (Standings,
-Match, History, Player, Team) under `ui/views/`, built from shared shell components in
+Match, History, Team, Stats) under `ui/views/`, built from shared shell components in
 `ui/views/components/`. `fulltime-core` is a thin binary crate that boots the GPUI app and
 opens the main window; its `[[bin]]` target is named `FullTime`.
 

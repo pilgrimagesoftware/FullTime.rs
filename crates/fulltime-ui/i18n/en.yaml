@@ -18,19 +18,55 @@ status_bar:
   plugins_tooltip: Plugins
   activity_tooltip: Activity
   alerts_tooltip: Alerts
+  loading: Loading competition data…
+  live_data: Showing plugin data
+  live_data_competition: "Showing plugin data for %{competition}"
+loading:
+  competition: Loading competition data…
+activity:
+  loading_competition: Loading competition data
+  plugin_enabled: "Plugin %{id} enabled"
+  plugin_disabled: "Plugin %{id} disabled"
+  plugin_enable_failed: "Plugin %{id} failed to enable"
+  plugin_disable_failed: "Plugin %{id} failed to disable"
 activity_panel:
   empty: No activity yet.
   status_in_progress: In progress
   status_complete: Complete
 alert_history_panel:
   empty: No alerts yet.
+  clear: Clear
+fetch_error:
+  retry: Retry
+  not_loaded: The data plugin is not loaded.
+  network: The data source could not be reached.
+  rate_limited: The data source is limiting requests. Try again shortly.
+  bad_data: The data source returned data that could not be read.
+  internal: The data plugin failed.
 screen:
   standings: Standings
   match: Match
   history: History
   player: Player
   team: Team
+  stats: Stats
   plugins: Plugins
+stats:
+  empty: No completed matches yet.
+  none_yet: None yet.
+  completed_matches: Completed matches
+  total_goals: Total goals
+  goals_per_match: Goals / match
+  form_table: Last 5 form table
+  club: Club
+  form: Form
+  goal_difference: GD
+  points: Pts
+  top_attack: Top attack
+  best_defense: Best defense
+  clean_sheets: Clean sheets
+  biggest_wins: Biggest wins
+  highest_scoring: Highest-scoring
 plugins:
   unavailable: Plugin host is not available in this build.
   none_installed: No plugins installed.
@@ -41,7 +77,64 @@ league_selector:
   select_league: Select league
   select_competition: Select competition
   search: Search...
+  refresh: Refresh
 match_tab:
   summary: Summary
   lineups: Lineups
   stats: Stats
+fixture:
+  live: LIVE
+  full_time: FT
+  postponed: Postponed
+  cancelled: Cancelled
+  versus: vs
+standings:
+  no_league: No league selected
+  clubs: "%{count} clubs"
+  matchday: Matchday
+  previous_matchday: Previous matchday
+  next_matchday: Next matchday
+  current_matchday: Current
+  full_schedule: Full schedule →
+  top_scorers: Top Scorers
+  top_scorers_unsupported: The data plugin does not provide top scorers yet.
+  goals: "%{count} goals"
+  champions_league: Champions League
+  europa_league: Europa League
+  relegation: Relegation
+history:
+  matchday_count: "%{count} Matchdays"
+  matchday_number: "Matchday %{number}"
+  view_standings: View standings →
+match_detail:
+  competition: Competition
+  matchday: Matchday
+  kickoff: Kickoff
+  venue: Venue
+  status: Status
+  scheduled: Scheduled
+  unknown: Unknown
+  summary_placeholder: Goal/card/substitution timeline goes here.
+  lineups_placeholder: Formation and substitutes go here.
+  stats_placeholder: Possession, shots, and other match stats go here.
+  lineups_unsupported: The data plugin does not provide lineups yet.
+  stats_unsupported: The data plugin does not provide match stats yet.
+team_detail:
+  meta: "%{competition} · #%{rank}"
+  played: Played
+  wins: Wins
+  points: Points
+  goals_for: Goals for
+  goals_against: Goals against
+  goal_difference: Goal difference
+  fixtures: Fixtures
+  ppg: Points per game
+  clean_sheets: Clean sheets
+  home_record: Home W-D-L
+  away_record: Away W-D-L
+  unbeaten_streak: Longest unbeaten run
+  max_points: Max. possible points
+  biggest_win: Biggest win
+  biggest_defeat: Biggest defeat
+  show_all: "Show all (%{count})"
+  show_recent: Show recent

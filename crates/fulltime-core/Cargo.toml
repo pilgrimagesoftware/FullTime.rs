@@ -3,6 +3,7 @@ name = "fulltime-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description.workspace = true
 rust-version.workspace = true
 # Disables the implicit `src/main.rs` binary target (which would otherwise be
 # named after `[package] name`, "fulltime-core") so the `[[bin]]` below is the
@@ -22,36 +23,31 @@ name = "FullTime"
 path = "src/main.rs"
 
 [dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
 fulltime-ui.workspace = true
 gpui-kit.workspace = true
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = { workspace = true }
 dirs = { workspace = true }
-open = { workspace = true }
 thiserror = { workspace = true }
 rust-embed = { workspace = true }
 sentry = { workspace = true, optional = true }
 sentry-tracing = { workspace = true, optional = true }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
-wasmtime = { version = "48", optional = true }
-fulltime-plugin-api = { version = "0.3.0", optional = true }
-rust-i18n = { workspace = true, optional = true }
-anyhow = { version = "1.0.104", optional = true }
-wasmtime-wasi = { version = "48", default-features = false, features = ["p2"], optional = true }
-serde = { workspace = true, optional = true }
+wasmtime = { version = "48" }
+fulltime-plugin-api = { version = "0.3.0" }
+rust-i18n = { workspace = true }
+anyhow = { version = "1.0.104" }
+wasmtime-wasi = { version = "48", default-features = false, features = ["p2"] }
+serde = { workspace = true }
 
 [features]
 # Enables Sentry crash/error reporting. Compiled in only for CI-built release
 # artifacts; source builds (`cargo build`/`cargo test`/`cargo run` with no
 # explicit feature flags) never pull in the Sentry dependency.
 sentry = ["dep:sentry", "dep:sentry-tracing"]
-# Gates the WASM plugin host runtime (see openspec/changes/plugin-host-runtime). Off by
-# default while the runtime is unvalidated against a real plugin; app behavior is
-# unchanged with this feature disabled.
-plugin-host = ["dep:wasmtime", "dep:fulltime-plugin-api", "dep:anyhow", "dep:wasmtime-wasi", "dep:serde", "dep:rust-i18n"]
 
 [dev-dependencies]
 cargo_metadata = "0.23.1"
@@ -75,11 +71,10 @@ publisher = "Pilgrimage Software"
 license_file = "../../LICENSE.md"
 copyright = "Copyright (c) 2026 Pilgrimage Software"
 category = "Sports"
-# Vendors the Bundesliga plugin (assets/plugins/bundesliga/, from the
-# plugins/bundesliga git submodule) before building, so a release build
-# embeds it via rust-embed - see scripts/vendor-bundesliga-plugin.sh and
-# crates/fulltime-core/src/plugin_host/bundled.rs.
-before-packaging-command = "../../scripts/vendor-bundesliga-plugin.sh --release && cargo build --release --package fulltime-core --features sentry,plugin-host"
+# Must stay a single portable command: Windows runs it under `cmd /C`.
+# Run scripts/vendor-bundesliga-plugin.sh --release first (`make package` and
+# package.yaml do), so rust-embed has the plugin to embed.
+before-packaging-command = "cargo build --release --package fulltime-core --features sentry"
 icons = ["../../assets/icon/icon.png", "../../assets/icon/icon.icns", "../../assets/icon/icon.ico"]
 
 [package.metadata.packager.deb]

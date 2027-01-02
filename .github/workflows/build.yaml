@@ -52,6 +52,8 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           show-progress: true
+          # The release build embeds the plugin built from plugins/bundesliga.
+          submodules: true
 
       - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -87,6 +89,13 @@ jobs:
             libx11-xcb-dev \
             libxkbcommon-x11-dev \
             libzstd-dev
+
+      # plugins/bundesliga has its own rust-toolchain.toml, which needs the
+      # wasm target separately.
+      - name: Vendor Bundesliga plugin
+        run: |
+          (cd plugins/bundesliga && rustup target add wasm32-wasip2)
+          ./scripts/vendor-bundesliga-plugin.sh --release
 
       - name: Build (release)
         run: |

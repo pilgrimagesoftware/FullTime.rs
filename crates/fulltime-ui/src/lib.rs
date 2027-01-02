@@ -2,12 +2,11 @@
 //!
 //! This crate holds everything platform-agnostic — window/menu bootstrap,
 //! theming, i18n, and the shell views (persistent header, status bar,
-//! and the app-screen views). League/match/team data lands in later
-//! crates/modules once the OpenLigaDB/TheSportsDB port happens, so those
-//! screens render the Claude Design mockup's empty-state layouts with no
-//! live data wired in yet. The Plugins screen is the exception: it's backed
-//! by real data via the [`ui::plugin_manager::PluginManager`] trait, which
-//! `fulltime-core` implements against its `PluginHost`/`PluginRegistry`.
+//! and the app-screen views). League data arrives through the
+//! [`ui::plugin_manager::PluginManager`] trait, which `fulltime-core`
+//! implements against its `PluginHost`/`PluginRegistry`. Screens without data
+//! (and the Player screen, which has no plugin schema) render the Claude
+//! Design mockup's empty-state layouts.
 
 // Embed all YAML locale files from `crates/fulltime-ui/i18n/` at compile
 // time. The `t!("module.key")` macro resolves to `crate::_rust_i18n_t(...)`,
@@ -28,13 +27,19 @@ pub mod ui {
         pub mod components {
             pub mod activity_panel;
             pub mod alert_history_panel;
+            pub mod fetch_error_banner;
+            pub mod fixture;
             pub mod form_dots;
             pub mod hero;
             pub mod league_selector;
             pub mod legend;
+            pub mod loading;
+            pub mod matchday_rail;
             pub mod stat_grid;
             pub mod tab_bar;
         }
+        pub mod competition_data;
+        pub mod competition_stats;
         pub mod header;
         pub mod history;
         pub mod match_view;
@@ -42,6 +47,7 @@ pub mod ui {
         pub mod plugins;
         pub mod root_view;
         pub mod standings;
+        pub mod stats;
         pub mod status_bar;
         pub mod team;
     }

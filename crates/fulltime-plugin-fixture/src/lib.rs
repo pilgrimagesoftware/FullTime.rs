@@ -13,6 +13,8 @@
 //! - `"fetch:<url>"`, `"read-file:<path>"` and `"write-file:<path>"` make
 //!   `fetch_metadata` attempt that access, so the host's sandbox tests can
 //!   choose the target.
+//! - `"infinite-loop"`, `"sleep-forever"` and `"oom-alloc"` make
+//!   `fetch_metadata` exceed an execution or memory limit.
 //! - Anything else returns the fixed [`Competition`] below.
 
 use fulltime_plugin_api::{
@@ -63,6 +65,13 @@ const PANIC_TRIGGER: &str = "panic";
 /// Triggers a `host.fetch` call against a hostname this plugin's manifest
 /// does not declare, used to exercise network-capability scoping.
 const UNDECLARED_HOST_TRIGGER: &str = "undeclared-host";
+/// Spins without ever returning to the host.
+const INFINITE_LOOP_TRIGGER: &str = "infinite-loop";
+/// Blocks inside a WASI host call.
+const SLEEP_TRIGGER: &str = "sleep-forever";
+/// Allocates more linear memory than the host allows.
+const OOM_TRIGGER: &str = "oom-alloc";
+const OOM_BYTES: usize = 128 * 1024 * 1024;
 /// Prefixes a URL to fetch through `host.fetch`.
 const FETCH_PREFIX: &str = "fetch:";
 /// Prefixes a host path to read directly, bypassing the host.
@@ -112,6 +121,17 @@ impl fulltime_plugin_api::Guest for FixturePlugin {
     fn fetch_metadata(competition_id: String) -> Result<Competition, ProviderError> {
         if competition_id == PANIC_TRIGGER {
             panic!("fixture plugin: deliberate panic for fault-isolation testing");
+        }
+        if competition_id == INFINITE_LOOP_TRIGGER {
+            loop {
+                std::hint::black_box(());
+            }
+        }
+        if competition_id == SLEEP_TRIGGER {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+        if competition_id == OOM_TRIGGER {
+            std::hint::black_box(vec![1u8; OOM_BYTES]);
         }
         if competition_id == UNDECLARED_HOST_TRIGGER {
             return fulltime_plugin_api::host_fetch("https://not-declared.invalid/ping")

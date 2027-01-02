@@ -24,17 +24,27 @@ jobs:
           # The plugin host tests load the vendored plugins/bundesliga.
           submodules: true
 
-      - name: Set up Rust toolchain
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: nightly
-          components: clippy rustfmt
+      # The rust-toolchain.toml toolchain, plus the rustfmt nightly without
+      # making it the default.
+      - name: Set up Rust toolchains
+        run: |
+          rustup toolchain install
+          rustup toolchain install "$(make -s print-rustfmt-nightly)" --profile minimal --component rustfmt
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Check formatting
-        run: cargo +nightly fmt --check
+        run: make fmt-check
+
+      - name: Check file sizes
+        run: make size-check
+
+      - name: Check declared modules
+        run: make declared-check
+
+      - name: Check action pins
+        run: make pins-check
 
       - name: Install Linux packaging dependencies
         run: |
@@ -59,18 +69,13 @@ jobs:
       - name: Build
         run: cargo build
 
-      # rust-toolchain.toml overrides the toolchain above, so add the target to
-      # whichever one cargo resolves here.
-      - name: Add plugin target
-        run: rustup target add wasm32-wasip2
-
       - name: Vendor Bundesliga plugin
         run: |
           (cd plugins/bundesliga && rustup target add wasm32-wasip2)
           ./scripts/vendor-bundesliga-plugin.sh
 
       - name: Test plugin host
-        run: cargo test -p fulltime-core --features plugin-host
+        run: cargo test -p fulltime-core
 
       - name: Test UI
         run: cargo test -p fulltime-ui

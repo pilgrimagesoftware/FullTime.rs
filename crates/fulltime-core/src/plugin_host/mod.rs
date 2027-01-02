@@ -7,40 +7,42 @@
 //! `openspec/changes/plugin-host-runtime/design.md` for the design decisions
 //! behind the instance-per-call model this module uses.
 //!
-//! Gated behind the `plugin-host` feature; see `Cargo.toml`.
-//!
-//! `app::plugin_manager` (in `fulltime-core`) wires loading/discovery/
-//! enable-disable into the Plugins screen already. The data-fetching calls
-//! (`list_competitions`, `fetch_fixtures`, ...) and their canonical-schema
-//! return types are still unused outside this module's own tests: task
-//! group 5 ("App Cutover") in `openspec/changes/plugin-host-runtime/tasks.md`
-//! is what wires league/match/team data through them.
-#![allow(dead_code,
-         reason = "data-fetching calls consumed by app cutover in task group 5")]
+//! `app::plugin_manager` (in `fulltime-core`) wires loading, discovery,
+//! enable/disable, and data fetching into the UI.
 
 mod bindings;
 mod bundled;
+mod dns;
+#[cfg(test)]
+mod dns_tests;
 mod error;
 mod host_impl;
 pub mod registry;
 #[cfg(test)]
+mod registry_tests;
+#[cfg(test)]
 mod test_support;
+#[cfg(test)]
+mod tests;
 #[cfg(test)]
 mod verification_tests;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 
 use bindings::Plugin;
-use bindings::fulltime::plugin_api::errors::ProviderError;
-pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, Standings};
+pub use bindings::fulltime::plugin_api::errors::ProviderError;
+pub use bindings::fulltime::plugin_api::types::{Competition, Fixture, FixtureStatus, Standings};
 pub use error::PluginHostError;
 use fulltime_plugin_api::{INTERFACE_VERSION, Manifest, SCHEMA_VERSION};
 use host_impl::{HostState, scoped_client};
+use tokio::task::AbortHandle;
+use tokio::time::MissedTickBehavior;
 use wasmtime::component::{Component, HasSelf, Linker};
 use wasmtime::{Config, Engine, Store};
 
-use crate::constants::REQUEST_TIMEOUT;
+use crate::constants::{PLUGIN_CALL_TIMEOUT, PLUGIN_EPOCH_TICK, REQUEST_TIMEOUT};
 
 /// A plugin whose manifest has been validated and whose component bytes have
 /// been compiled, ready to instantiate on demand.
@@ -59,10 +61,19 @@ struct LoadedPlugin {
 /// depends on, and cannot affect any other loaded plugin, since every
 /// instance is independent.
 pub struct PluginHost {
-    engine:  Engine,
-    linker:  Linker<HostState>,
-    runtime: tokio::runtime::Runtime,
-    plugins: HashMap<String, LoadedPlugin>,
+    engine:       Engine,
+    linker:       Linker<HostState>,
+    runtime:      tokio::runtime::Runtime,
+    plugins:      HashMap<String, LoadedPlugin>,
+    /// Advances the engine's epoch, which is what interrupts a looping plugin.
+    ticker:       AbortHandle,
+    call_timeout: Duration,
+}
+
+impl Drop for PluginHost {
+    fn drop(&mut self) {
+        self.ticker.abort();
+    }
 }
 
 impl PluginHost {
@@ -72,7 +83,7 @@ impl PluginHost {
     /// Returns an error if the underlying `wasmtime` engine or the async
     /// runtime used to drive plugin calls fails to initialize.
     pub fn new() -> anyhow::Result<Self> {
-        let engine = Engine::new(&Config::new())?;
+        let engine = Engine::new(Config::new().epoch_interruption(true))?;
 
         let mut linker = Linker::<HostState>::new(&engine);
         wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
@@ -83,11 +94,45 @@ impl PluginHost {
 
         let runtime = tokio::runtime::Builder::new_multi_thread().enable_all()
                                                                  .build()?;
+        let ticker = Self::start_ticker(&runtime, engine.clone());
 
         Ok(Self { engine,
                   linker,
                   runtime,
-                  plugins: HashMap::new() })
+                  plugins: HashMap::new(),
+                  ticker,
+                  call_timeout: PLUGIN_CALL_TIMEOUT })
+    }
+
+    fn start_ticker(runtime: &tokio::runtime::Runtime, engine: Engine) -> AbortHandle {
+        runtime.spawn(async move {
+                   let mut interval = tokio::time::interval(PLUGIN_EPOCH_TICK);
+                   // Bursting after a system sleep would expire calls early.
+                   interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+                   loop {
+                       interval.tick().await;
+                       engine.increment_epoch();
+                   }
+               })
+               .abort_handle()
+    }
+
+    /// Shortens the per-call deadline so tests don't wait for the real one.
+    #[cfg(test)]
+    fn with_call_timeout(mut self, timeout: Duration) -> Self {
+        self.call_timeout = timeout;
+        self
+    }
+
+    /// Drives one call to completion within the deadline. The epoch trap stops
+    /// looping WASM, which never yields; the timeout stops a plugin waiting
+    /// inside a host call, where no epoch check runs.
+    fn run<T>(&self, plugin_id: &str, call: impl Future<Output = Result<T, PluginHostError>>)
+              -> Result<T, PluginHostError> {
+        self.runtime
+            .block_on(async { tokio::time::timeout(self.call_timeout, call).await })
+            .map_err(|elapsed| PluginHostError::Call { plugin_id: plugin_id.to_owned(),
+                                                       source:    elapsed.into(), })?
     }
 
     /// Loads (or reloads) a plugin from its manifest and component files on
@@ -210,15 +255,13 @@ impl PluginHost {
     pub fn list_competitions(&mut self, plugin_id: &str)
                              -> Result<Vec<Competition>, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;
-        let plugin_id = plugin_id.to_owned();
-        self.runtime.block_on(async move {
-                        let instance =
-                            Self::instantiate(&plugin_id, &mut store, &component, &linker).await?;
-                        let result = instance.fulltime_plugin_api_data_provider()
-                                             .call_list_competitions(&mut store)
-                                             .await;
-                        Self::fold(&plugin_id, result)
-                    })
+        self.run(plugin_id, async move {
+                let instance = Self::instantiate(plugin_id, &mut store, &component, &linker).await?;
+                let result = instance.fulltime_plugin_api_data_provider()
+                                     .call_list_competitions(&mut store)
+                                     .await;
+                Self::fold(plugin_id, result)
+            })
     }
 
     /// Fetches upcoming and in-progress fixtures for a competition.
@@ -228,16 +271,14 @@ impl PluginHost {
     pub fn fetch_fixtures(&mut self, plugin_id: &str, competition_id: &str)
                           -> Result<Vec<Fixture>, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;
-        let plugin_id = plugin_id.to_owned();
         let competition_id = competition_id.to_owned();
-        self.runtime.block_on(async move {
-                        let instance =
-                            Self::instantiate(&plugin_id, &mut store, &component, &linker).await?;
-                        let result = instance.fulltime_plugin_api_data_provider()
-                                             .call_fetch_fixtures(&mut store, &competition_id)
-                                             .await;
-                        Self::fold(&plugin_id, result)
-                    })
+        self.run(plugin_id, async move {
+                let instance = Self::instantiate(plugin_id, &mut store, &component, &linker).await?;
+                let result = instance.fulltime_plugin_api_data_provider()
+                                     .call_fetch_fixtures(&mut store, &competition_id)
+                                     .await;
+                Self::fold(plugin_id, result)
+            })
     }
 
     /// Fetches completed fixtures (results) for a competition.
@@ -247,16 +288,14 @@ impl PluginHost {
     pub fn fetch_results(&mut self, plugin_id: &str, competition_id: &str)
                          -> Result<Vec<Fixture>, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;
-        let plugin_id = plugin_id.to_owned();
         let competition_id = competition_id.to_owned();
-        self.runtime.block_on(async move {
-                        let instance =
-                            Self::instantiate(&plugin_id, &mut store, &component, &linker).await?;
-                        let result = instance.fulltime_plugin_api_data_provider()
-                                             .call_fetch_results(&mut store, &competition_id)
-                                             .await;
-                        Self::fold(&plugin_id, result)
-                    })
+        self.run(plugin_id, async move {
+                let instance = Self::instantiate(plugin_id, &mut store, &component, &linker).await?;
+                let result = instance.fulltime_plugin_api_data_provider()
+                                     .call_fetch_results(&mut store, &competition_id)
+                                     .await;
+                Self::fold(plugin_id, result)
+            })
     }
 
     /// Fetches standings for a competition.
@@ -266,35 +305,33 @@ impl PluginHost {
     pub fn fetch_standings(&mut self, plugin_id: &str, competition_id: &str)
                            -> Result<Standings, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;
-        let plugin_id = plugin_id.to_owned();
         let competition_id = competition_id.to_owned();
-        self.runtime.block_on(async move {
-                        let instance =
-                            Self::instantiate(&plugin_id, &mut store, &component, &linker).await?;
-                        let result = instance.fulltime_plugin_api_data_provider()
-                                             .call_fetch_standings(&mut store, &competition_id)
-                                             .await;
-                        Self::fold(&plugin_id, result)
-                    })
+        self.run(plugin_id, async move {
+                let instance = Self::instantiate(plugin_id, &mut store, &component, &linker).await?;
+                let result = instance.fulltime_plugin_api_data_provider()
+                                     .call_fetch_standings(&mut store, &competition_id)
+                                     .await;
+                Self::fold(plugin_id, result)
+            })
     }
 
     /// Fetches metadata for a single competition.
     ///
     /// # Errors
     /// See [`Self::list_competitions`].
+    #[allow(dead_code,
+            reason = "part of the data-provider interface; no screen calls it yet")]
     pub fn fetch_metadata(&mut self, plugin_id: &str, competition_id: &str)
                           -> Result<Competition, PluginHostError> {
         let (mut store, component, linker) = self.prepare(plugin_id)?;
-        let plugin_id = plugin_id.to_owned();
         let competition_id = competition_id.to_owned();
-        self.runtime.block_on(async move {
-                        let instance =
-                            Self::instantiate(&plugin_id, &mut store, &component, &linker).await?;
-                        let result = instance.fulltime_plugin_api_data_provider()
-                                             .call_fetch_metadata(&mut store, &competition_id)
-                                             .await;
-                        Self::fold(&plugin_id, result)
-                    })
+        self.run(plugin_id, async move {
+                let instance = Self::instantiate(plugin_id, &mut store, &component, &linker).await?;
+                let result = instance.fulltime_plugin_api_data_provider()
+                                     .call_fetch_metadata(&mut store, &competition_id)
+                                     .await;
+                Self::fold(plugin_id, result)
+            })
     }
 
     /// Looks up `plugin_id` and builds the fresh, independent [`Store`] and
@@ -313,7 +350,10 @@ impl PluginHost {
 
         let host_state =
             HostState::new(plugin.manifest.network_hosts.clone(), plugin.client.clone());
-        let store = Store::new(&self.engine, host_state);
+        let mut store = Store::new(&self.engine, host_state);
+        store.limiter(|state| &mut state.limits);
+        store.set_epoch_deadline(epoch_ticks(self.call_timeout));
+        store.epoch_deadline_trap();
         Ok((store, plugin.component.clone(), self.linker.clone()))
     }
 
@@ -350,95 +390,8 @@ impl PluginHost {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::path::PathBuf;
-
-    /// Asserts the vendored `wit/data-provider.wit` in this crate stays
-    /// byte-identical to the copy shipped inside the `fulltime-plugin-api`
-    /// crate this workspace resolved, so the host-side bindings generated
-    /// here can't silently drift from the contract `fulltime-plugin-api`
-    /// itself was built against.
-    #[test]
-    fn vendored_wit_matches_fulltime_plugin_api() -> Result<(), Box<dyn std::error::Error>> {
-        // `fulltime-plugin-api` is an optional dependency gated by the
-        // `plugin-host` feature, so it's absent from `cargo metadata`'s
-        // resolved package graph unless all features are requested.
-        let metadata =
-            cargo_metadata::MetadataCommand::new().features(cargo_metadata::CargoOpt::AllFeatures)
-                                                  .exec()?;
-
-        let package = metadata.packages
-                              .iter()
-                              .find(|package| package.name.as_str() == "fulltime-plugin-api")
-                              .ok_or("fulltime-plugin-api should be a resolved dependency")?;
-
-        let upstream_wit = package.manifest_path
-                                  .parent()
-                                  .ok_or("manifest path should have a parent directory")?
-                                  .join("wit")
-                                  .join("data-provider.wit");
-
-        let upstream = std::fs::read_to_string(&upstream_wit)?;
-        let vendored = std::fs::read_to_string(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("wit/data-provider.wit"),
-        )?;
-
-        assert_eq!(
-                   upstream, vendored,
-                   "wit/data-provider.wit has drifted from fulltime-plugin-api {}; \
-             re-copy it from that crate's own wit/data-provider.wit",
-                   package.version
-        );
-        Ok(())
-    }
-
-    use super::test_support::build_fixture;
-
-    /// Loads the fixture plugin and drives every operation through it,
-    /// covering the whole of task group 2: loading with version validation,
-    /// the host `fetch` capability's scoping, fault isolation from a
-    /// deliberately panicking call, and unload/reload without a restart.
-    #[test]
-    fn plugin_host_runtime_end_to_end() -> Result<(), Box<dyn std::error::Error>> {
-        let (manifest_path, wasm_path) = build_fixture()?;
-
-        let mut host = super::PluginHost::new()?;
-        host.load(&manifest_path, &wasm_path)?;
-        assert!(host.is_loaded("fixture"));
-
-        let competitions = host.list_competitions("fixture")?;
-        assert_eq!(competitions.len(), 1);
-        assert_eq!(competitions[0].id, "fixture-competition");
-
-        assert_eq!(host.fetch_fixtures("fixture", "any")?.len(), 1);
-        assert_eq!(host.fetch_results("fixture", "any")?.len(), 1);
-        assert_eq!(host.fetch_standings("fixture", "any")?.groups.len(), 1);
-        assert_eq!(host.fetch_metadata("fixture", "any")?.id,
-                   "fixture-competition");
-
-        // Fault isolation: a panicking call comes back as an error, not a
-        // host crash, and a later call on the same plugin still succeeds.
-        let panicked = host.fetch_fixtures("fixture", "panic");
-        assert!(matches!(panicked, Err(super::PluginHostError::Call { .. })));
-        assert_eq!(host.list_competitions("fixture")?.len(), 1);
-
-        // Network capability scoping: a fetch to a host this plugin's
-        // manifest doesn't declare is rejected without making a network call.
-        let undeclared_host = host.fetch_metadata("fixture", "undeclared-host");
-        assert!(matches!(undeclared_host,
-                         Err(super::PluginHostError::ProviderError { .. })));
-
-        // Unload/reload without an app restart.
-        host.unload("fixture")?;
-        assert!(!host.is_loaded("fixture"));
-        assert!(matches!(host.list_competitions("fixture"),
-                         Err(super::PluginHostError::NotLoaded { .. })));
-
-        host.load(&manifest_path, &wasm_path)?;
-        assert!(host.is_loaded("fixture"));
-        assert_eq!(host.list_competitions("fixture")?.len(), 1);
-
-        Ok(())
-    }
+/// Epoch ticks covering `timeout`, rounded up.
+fn epoch_ticks(timeout: Duration) -> u64 {
+    let ticks = timeout.as_millis().div_ceil(PLUGIN_EPOCH_TICK.as_millis());
+    u64::try_from(ticks).unwrap_or(u64::MAX)
 }

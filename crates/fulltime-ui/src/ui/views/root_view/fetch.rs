@@ -39,6 +39,7 @@ impl RootView {
     /// selected one, superseding any fetch still in flight.
     pub(super) fn refetch_competition(&mut self, cx: &mut Context<Self>) {
         self.competition_data = Rc::default();
+        self.sync_tables(cx);
         // Selections and open rows refer to the previous competition.
         self.selected_team_id = None;
         self.team_show_all_fixtures = false;
@@ -114,6 +115,7 @@ impl RootView {
         self.is_loading = false;
         self.last_fetch_error = error.map(Into::into);
         self.competition_data = Rc::new(data);
+        self.sync_tables(cx);
         cx.notify();
     }
 

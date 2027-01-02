@@ -352,6 +352,28 @@ pub fn apply_theme_colors(theme: &mut gpui_kit::component::Theme, colors: &Color
     theme.tokens.title_bar_border = colors.border.into();
     theme.tokens.status_bar = colors.surface_alt.into();
     theme.tokens.status_bar_border = colors.border.into();
+
+    theme.colors.table = colors.surface;
+    theme.colors.table_head = colors.surface_alt;
+    theme.colors.table_head_foreground = colors.text_secondary;
+    theme.colors.table_foot = colors.surface_alt;
+    theme.colors.table_foot_foreground = colors.text_secondary;
+    theme.colors.table_row_border = colors.border;
+    theme.colors.table_hover = colors.hover;
+    theme.colors.table_even = colors.surface_alt;
+    theme.colors.table_active = colors.accent_soft;
+    theme.colors.table_active_border = colors.accent;
+
+    theme.tokens.table = colors.surface.into();
+    theme.tokens.table_head = colors.surface_alt.into();
+    theme.tokens.table_head_foreground = colors.text_secondary.into();
+    theme.tokens.table_foot = colors.surface_alt.into();
+    theme.tokens.table_foot_foreground = colors.text_secondary.into();
+    theme.tokens.table_row_border = colors.border.into();
+    theme.tokens.table_hover = colors.hover.into();
+    theme.tokens.table_even = colors.surface_alt.into();
+    theme.tokens.table_active = colors.accent_soft.into();
+    theme.tokens.table_active_border = colors.accent.into();
 }
 
 fn hex(r: u8, g: u8, b: u8) -> Hsla {

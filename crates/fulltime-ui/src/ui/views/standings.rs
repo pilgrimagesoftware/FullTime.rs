@@ -2,147 +2,113 @@
 //! rail, top-scorers shell). The table and rail render the selected
 //! competition's fetched data, falling back to mockup content without it. The
 //! plugin schema has no players, so with live data the top-scorers panel says
-//! so. The results grid is a CSS-grid-based table (structured rows/columns, not
-//! one-off flexbox rows) rather than a virtualized `DataTable`, which proved
-//! unreliable for this small, static row set.
+//! so.
 
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Hsla, div, px};
+use gpui_kit::{AnyElement, App, Context, Entity, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme, ZoneColors, zone_colors};
 use crate::ui::app_state::AppScreen;
-use crate::ui::plugin_manager::{FixtureSnapshot, StandingsRowSnapshot};
-use crate::ui::views::competition_data::{CompetitionData, team_recent_form};
-use crate::ui::views::components::fixture::team_avatar;
-use crate::ui::views::components::form_dots::{FormResult, render_form_dots};
+use crate::ui::views::club_table::{ClubRow, ClubTableState, render_club_table};
+use crate::ui::views::competition_data::CompetitionData;
+use crate::ui::views::components::form_dots::FormResult;
 use crate::ui::views::components::hero::render_hero;
 use crate::ui::views::components::legend::render_legend_item;
 use crate::ui::views::components::matchday_rail::render_matchday_rail;
 use crate::ui::views::root_view::RootView;
 
-/// One rendered standings row, from either the mockup table or a real
-/// [`StandingsRowSnapshot`].
-struct DisplayRow {
-    /// `None` for mockup rows, which can't be opened.
-    team_id: Option<String>,
-    rank:    u16,
-    club:    String,
-    badge:   String,
-    p:       u16,
-    w:       u16,
-    d:       u16,
-    l:       u16,
-    gf:      u16,
-    ga:      u16,
-    pts:     u16,
-    form:    Vec<FormResult>,
-}
-
-impl DisplayRow {
-    fn new(row: &StandingsRowSnapshot, matches: &[FixtureSnapshot]) -> Self {
-        Self { team_id: Some(row.team_id.clone()),
-               rank:    row.rank,
-               club:    row.team_name.clone(),
-               badge:   row.team_short_name.clone(),
-               p:       row.played,
-               w:       row.won,
-               d:       row.drawn,
-               l:       row.lost,
-               gf:      row.goals_for,
-               ga:      row.goals_against,
-               pts:     row.points,
-               form:    team_recent_form(matches, &row.team_id), }
+/// The standings rows: the competition's, or the mockup table without data.
+pub fn standings_rows(data: &CompetitionData) -> Vec<ClubRow> {
+    match &data.standings {
+        Some(standings) => standings.rows
+                                    .iter()
+                                    .map(|row| ClubRow::standing(row, &data.matches))
+                                    .collect(),
+        None => placeholder_table(),
     }
 }
 
-fn placeholder_table() -> Vec<DisplayRow> {
+fn placeholder_table() -> Vec<ClubRow> {
     use FormResult::{Draw, Loss, Win};
-    vec![DisplayRow { team_id: None,
-                      rank:    1,
-                      club:    "FC Placeholder".to_owned(),
-                      badge:   "FC".to_owned(),
-                      p:       12,
-                      w:       9,
-                      d:       2,
-                      l:       1,
-                      gf:      28,
-                      ga:      10,
-                      pts:     29,
-                      form:    vec![Win, Win, Draw, Win, Win], },
-         DisplayRow { team_id: None,
-                      rank:    2,
-                      club:    "Athletic Sample".to_owned(),
-                      badge:   "At".to_owned(),
-                      p:       12,
-                      w:       8,
-                      d:       3,
-                      l:       1,
-                      gf:      24,
-                      ga:      12,
-                      pts:     27,
-                      form:    vec![Win, Draw, Win, Win, Loss], },
-         DisplayRow { team_id: None,
-                      rank:    3,
-                      club:    "Union Mockup".to_owned(),
-                      badge:   "Un".to_owned(),
-                      p:       12,
-                      w:       7,
-                      d:       2,
-                      l:       3,
-                      gf:      20,
-                      ga:      15,
-                      pts:     23,
-                      form:    vec![Loss, Win, Win, Draw, Win], },
-         DisplayRow { team_id: None,
-                      rank:    4,
-                      club:    "SC Fixture".to_owned(),
-                      badge:   "SC".to_owned(),
-                      p:       12,
-                      w:       5,
-                      d:       4,
-                      l:       3,
-                      gf:      18,
-                      ga:      16,
-                      pts:     19,
-                      form:    vec![Draw, Draw, Win, Loss, Win], },
-         DisplayRow { team_id: None,
-                      rank:    5,
-                      club:    "VfL Dataless".to_owned(),
-                      badge:   "Vf".to_owned(),
-                      p:       12,
-                      w:       2,
-                      d:       3,
-                      l:       7,
-                      gf:      11,
-                      ga:      24,
-                      pts:     9,
-                      form:    vec![Loss, Loss, Draw, Loss, Win], },]
+    vec![ClubRow { team_id:       None,
+                   position:      1,
+                   club:          "FC Placeholder".to_owned(),
+                   badge:         "FC".to_owned(),
+                   played:        12,
+                   won:           9,
+                   drawn:         2,
+                   lost:          1,
+                   goals_for:     28,
+                   goals_against: 10,
+                   points:        29,
+                   form:          vec![Win, Win, Draw, Win, Win], },
+         ClubRow { team_id:       None,
+                   position:      2,
+                   club:          "Athletic Sample".to_owned(),
+                   badge:         "At".to_owned(),
+                   played:        12,
+                   won:           8,
+                   drawn:         3,
+                   lost:          1,
+                   goals_for:     24,
+                   goals_against: 12,
+                   points:        27,
+                   form:          vec![Win, Draw, Win, Win, Loss], },
+         ClubRow { team_id:       None,
+                   position:      3,
+                   club:          "Union Mockup".to_owned(),
+                   badge:         "Un".to_owned(),
+                   played:        12,
+                   won:           7,
+                   drawn:         2,
+                   lost:          3,
+                   goals_for:     20,
+                   goals_against: 15,
+                   points:        23,
+                   form:          vec![Loss, Win, Win, Draw, Win], },
+         ClubRow { team_id:       None,
+                   position:      4,
+                   club:          "SC Fixture".to_owned(),
+                   badge:         "SC".to_owned(),
+                   played:        12,
+                   won:           5,
+                   drawn:         4,
+                   lost:          3,
+                   goals_for:     18,
+                   goals_against: 16,
+                   points:        19,
+                   form:          vec![Draw, Draw, Win, Loss, Win], },
+         ClubRow { team_id:       None,
+                   position:      5,
+                   club:          "VfL Dataless".to_owned(),
+                   badge:         "Vf".to_owned(),
+                   played:        12,
+                   won:           2,
+                   drawn:         3,
+                   lost:          7,
+                   goals_for:     11,
+                   goals_against: 24,
+                   points:        9,
+                   form:          vec![Loss, Loss, Draw, Loss, Win], },]
 }
-
-const STANDINGS_HEADERS: &[&str] =
-    &["#", "Club", "P", "W", "D", "L", "GF", "GA", "GD", "Pts", "Form"];
 
 /// Renders the Standings screen. `matchday` is the stepper's selection.
 pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
-                               matchday: Option<usize>, cx: &mut Context<RootView>)
+                               matchday: Option<usize>, table: &Entity<ClubTableState>,
+                               cx: &mut Context<RootView>)
                                -> AnyElement {
     let zones = zone_colors(cx.global::<FullTimeTheme>().key);
 
-    let (eyebrow, season_label, rows): (String, String, Vec<DisplayRow>) = match &data.standings {
+    let (eyebrow, season_label) = match &data.standings {
         // The competition name (e.g. "1. Fußball-Bundesliga 2026/2027") already
         // includes the season, so there's nothing distinct left to show in the
         // season-label pill for real data.
-        Some(standings) => (standings.competition_name.clone(),
-                            String::new(),
-                            standings.rows
-                                     .iter()
-                                     .map(|row| DisplayRow::new(row, &data.matches))
-                                     .collect()),
-        None => (t!("standings.no_league").to_string(), "2025/26".to_owned(), placeholder_table()),
+        Some(standings) => (standings.competition_name.clone(), String::new()),
+        None => (t!("standings.no_league").to_string(), "2025/26".to_owned()),
     };
-    let club_count = rows.len();
+    let club_count = table.read(cx).delegate().rows().len();
     let has_live_data = data.standings.is_some() || !data.matches.is_empty();
 
     div().flex()
@@ -168,7 +134,7 @@ pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
                             cx))
          .child(div().flex()
                      .gap(px(20.0))
-                     .child(render_standings_table_panel(colors, &zones, rows, cx))
+                     .child(render_standings_table_panel(&zones, table, cx))
                      .child(div().flex()
                                  .flex_col()
                                  .gap(px(20.0))
@@ -179,14 +145,15 @@ pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
          .into_any_element()
 }
 
-fn render_standings_table_panel(colors: &ColorTokens, zones: &ZoneColors, rows: Vec<DisplayRow>,
+fn render_standings_table_panel(zones: &ZoneColors, table: &Entity<ClubTableState>,
                                 cx: &mut Context<RootView>)
                                 -> impl IntoElement + use<> {
     div().flex_1()
+         .min_w(px(0.0))
          .flex()
          .flex_col()
          .gap(px(12.0))
-         .child(render_standings_grid(colors, zones, rows, cx))
+         .child(render_club_table(table, cx))
          .child(div().flex()
                      .gap(px(16.0))
                      .child(render_legend_item(zones.ucl,
@@ -198,93 +165,6 @@ fn render_standings_table_panel(colors: &ColorTokens, zones: &ZoneColors, rows: 
                      .child(render_legend_item(zones.relegation,
                                                t!("standings.relegation").to_string(),
                                                cx)))
-}
-
-fn render_standings_grid(colors: &ColorTokens, zones: &ZoneColors, rows: Vec<DisplayRow>,
-                         cx: &mut Context<RootView>)
-                         -> impl IntoElement + use<> {
-    let header_cells = STANDINGS_HEADERS.iter().map(|label| {
-                                                   div().px(px(8.0))
-                                                        .py(px(6.0))
-                                                        .bg(colors.surface_alt)
-                                                        .text_size(px(11.0))
-                                                        .text_color(colors.text_tertiary)
-                                                        .child(*label)
-                                                        .into_any_element()
-                                               });
-
-    let mut body_cells = Vec::with_capacity(rows.len() * STANDINGS_HEADERS.len());
-    for (ix, row) in rows.into_iter().enumerate() {
-        let zone_bg = match row.rank {
-            1..=4 => Some(zones.ucl),
-            5 => Some(zones.uel),
-            16..=20 => Some(zones.relegation),
-            _ => None,
-        };
-        let bg = zone_bg.unwrap_or(colors.surface);
-        let gd = format!("{:+}", row.gf as i32 - row.ga as i32);
-
-        body_cells.push(grid_cell(bg, colors.text_primary, row.rank.to_string()));
-        body_cells.push(club_cell(colors, bg, ix, &row, cx));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.p.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.w.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.d.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.l.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.gf.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.ga.to_string()));
-        body_cells.push(grid_cell(bg, colors.text_primary, gd));
-        body_cells.push(grid_cell(bg, colors.text_primary, row.pts.to_string()));
-        body_cells.push(div().px(px(8.0))
-                             .py(px(6.0))
-                             .bg(bg)
-                             .child(render_form_dots(&row.form))
-                             .into_any_element());
-    }
-
-    div().grid()
-         .grid_cols(STANDINGS_HEADERS.len() as u16)
-         .rounded(px(16.0))
-         .border_1()
-         .border_color(colors.border)
-         .overflow_hidden()
-         .children(header_cells)
-         .children(body_cells)
-}
-
-fn grid_cell(bg: Hsla, text_color: Hsla, value: String) -> AnyElement {
-    div().px(px(8.0))
-         .py(px(6.0))
-         .bg(bg)
-         .text_color(text_color)
-         .text_size(px(13.0))
-         .child(value)
-         .into_any_element()
-}
-
-/// The Club column cell; real clubs open the Team screen.
-fn club_cell(colors: &ColorTokens, bg: Hsla, ix: usize, row: &DisplayRow,
-             cx: &mut Context<RootView>)
-             -> AnyElement {
-    let team_id = row.team_id.clone();
-
-    div().id(("club", ix))
-         .flex()
-         .items_center()
-         .gap(px(6.0))
-         .px(px(8.0))
-         .py(px(6.0))
-         .bg(bg)
-         .text_color(colors.text_primary)
-         .text_size(px(13.0))
-         .child(team_avatar(colors, &row.badge, 20.0))
-         .child(row.club.clone())
-         .when_some(team_id, |this, team_id| {
-             this.cursor_pointer()
-                 .on_click(cx.listener(move |this, _event, _window, cx| {
-                                 this.open_team(team_id.clone(), cx);
-                             }))
-         })
-         .into_any_element()
 }
 
 /// Bordered, rounded card container via

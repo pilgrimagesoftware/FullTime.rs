@@ -27,6 +27,7 @@ pub mod ui {
         pub mod components {
             pub mod activity_panel;
             pub mod alert_history_panel;
+            pub mod fetch_error_banner;
             pub mod fixture;
             pub mod form_dots;
             pub mod hero;

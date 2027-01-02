@@ -9,7 +9,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, SharedString, div, px};
+use gpui_kit::{App, Context, SharedString, Window, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme};
@@ -86,10 +86,21 @@ fn render_plugin_row(colors: &ColorTokens, plugin: PluginSummary, cx: &mut Conte
                                         .text_color(colors.text_tertiary)
                                         .child(format!("v{}", plugin.version))))
                 .child(Switch::new(switch_id).checked(plugin.enabled)
-                                             .on_click(move |checked, _window, cx| {
-                                                 toggle_plugin(&id, *checked, cx);
-                                                 cx.refresh_windows();
-                                             }))
+                                             .on_click(cx.listener(move |this,
+                                                                         checked,
+                                                                         window,
+                                                                         cx| {
+                                                 this.set_plugin_enabled(&id, *checked, window, cx);
+                                             })))
+}
+
+impl RootView {
+    /// Toggles a plugin and brings the league/competition selectors in line.
+    pub(crate) fn set_plugin_enabled(&mut self, id: &str, enabled: bool, window: &mut Window,
+                                     cx: &mut Context<Self>) {
+        toggle_plugin(id, enabled, cx);
+        self.refresh_leagues(window, cx);
+    }
 }
 
 /// Enables or disables `id` and records the outcome in the activity log.

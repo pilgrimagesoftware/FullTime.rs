@@ -25,7 +25,6 @@ loading:
   competition: Loading competition data…
 activity:
   loading_competition: Loading competition data
-  competition_load_failed: Could not load the standings.
   plugin_enabled: "Plugin %{id} enabled"
   plugin_disabled: "Plugin %{id} disabled"
   plugin_enable_failed: "Plugin %{id} failed to enable"
@@ -36,6 +35,14 @@ activity_panel:
   status_complete: Complete
 alert_history_panel:
   empty: No alerts yet.
+  clear: Clear
+fetch_error:
+  retry: Retry
+  not_loaded: The data plugin is not loaded.
+  network: The data source could not be reached.
+  rate_limited: The data source is limiting requests. Try again shortly.
+  bad_data: The data source returned data that could not be read.
+  internal: The data plugin failed.
 screen:
   standings: Standings
   match: Match
@@ -53,6 +60,7 @@ league_selector:
   select_league: Select league
   select_competition: Select competition
   search: Search...
+  refresh: Refresh
 match_tab:
   summary: Summary
   lineups: Lineups

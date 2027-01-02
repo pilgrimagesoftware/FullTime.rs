@@ -1,9 +1,11 @@
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::RootView;
 use crate::data::theme::FullTimeTheme;
+use crate::ui::actions::{REFRESH_KEY, bind_refresh_key};
 use crate::ui::activity::{self, ActivitySnapshot, Status};
 use crate::ui::plugin_manager::{
     CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
@@ -11,11 +13,13 @@ use crate::ui::plugin_manager::{
 };
 use crate::ui::views::competition_data::CompetitionData;
 
-/// Serves competitions `a`, `b` and `broken` (which has no standings), each
+/// Serves competitions `a`, `b`, `broken` (which has no standings) and `flaky`
+/// (which only succeeds once), each
 /// with three matchdays of which the second is current, and logs which
-/// competitions had standings fetched.
+/// competitions had standings fetched. Plugin `other` starts disabled.
 struct FakeManager {
-    fetched: Arc<Mutex<Vec<String>>>,
+    fetched:  Arc<Mutex<Vec<String>>>,
+    disabled: HashSet<String>,
 }
 
 impl PluginManager for FakeManager {
@@ -23,41 +27,66 @@ impl PluginManager for FakeManager {
         Vec::new()
     }
 
-    fn set_enabled(&mut self, _id: &str, _enabled: bool) -> Result<(), String> {
+    fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String> {
+        if enabled {
+            self.disabled.remove(id);
+        }
+        else {
+            self.disabled.insert(id.into());
+        }
         Ok(())
     }
 
     fn available_leagues(&self) -> Vec<LeagueSummary> {
-        vec![LeagueSummary { plugin_id:    "fake".into(),
-                             display_name: "Fake".into(), }]
+        ["fake", "other"].into_iter()
+                         .filter(|id| !self.disabled.contains(*id))
+                         .map(|id| LeagueSummary { plugin_id:    id.into(),
+                                                   display_name: id.into(), })
+                         .collect()
     }
 
     fn competitions(&mut self, _plugin_id: &str) -> Vec<CompetitionSummary> {
-        ["a", "b", "broken"].into_iter()
-                            .map(|id| CompetitionSummary { id:   id.into(),
-                                                           name: id.into(), })
-                            .collect()
+        ["a", "b", "broken", "flaky"].into_iter()
+                                     .map(|id| CompetitionSummary { id:   id.into(),
+                                                                    name: id.into(), })
+                                     .collect()
     }
 
     fn fetch_standings(&mut self, _plugin_id: &str, competition_id: &str)
-                       -> Option<StandingsSnapshot> {
+                       -> Result<StandingsSnapshot, String> {
         if let Ok(mut fetched) = self.fetched.lock() {
             fetched.push(competition_id.into());
         }
-        (competition_id != "broken").then(|| StandingsSnapshot { competition_name:
-                                                                     competition_id.into(),
-                                                                 rows:             Vec::new(), })
+        if competition_id == "broken" || self.is_down(competition_id) {
+            return Err("boom".into());
+        }
+        Ok(StandingsSnapshot { competition_name: competition_id.into(),
+                               rows:             Vec::new(), })
     }
 
-    fn fetch_fixtures(&mut self, _plugin_id: &str, _competition_id: &str) -> Vec<FixtureSnapshot> {
+    fn fetch_fixtures(&mut self, _plugin_id: &str, competition_id: &str)
+                      -> Result<Vec<FixtureSnapshot>, String> {
         use FixtureStatusSnapshot::{Finished, Scheduled};
-        (1..).zip([Finished, Scheduled, Scheduled])
-             .map(|(day, status)| fixture(day, status))
-             .collect()
+        if self.is_down(competition_id) {
+            return Err("boom".into());
+        }
+        Ok((1..).zip([Finished, Scheduled, Scheduled])
+                .map(|(day, status)| fixture(day, status))
+                .collect())
     }
 
-    fn fetch_results(&mut self, _plugin_id: &str, _competition_id: &str) -> Vec<FixtureSnapshot> {
-        Vec::new()
+    fn fetch_results(&mut self, _plugin_id: &str, _competition_id: &str)
+                     -> Result<Vec<FixtureSnapshot>, String> {
+        Ok(Vec::new())
+    }
+}
+
+impl FakeManager {
+    fn is_down(&self, competition_id: &str) -> bool {
+        competition_id == "flaky"
+        && self.fetched
+               .lock()
+               .is_ok_and(|fetched| fetched.iter().filter(|id| *id == "flaky").count() > 1)
     }
 }
 
@@ -80,12 +109,14 @@ fn fixture(day: u8, status: FixtureStatusSnapshot) -> FixtureSnapshot {
 fn setup(cx: &mut TestAppContext)
          -> (Entity<RootView>, &mut VisualTestContext, Arc<Mutex<Vec<String>>>) {
     let fetched = Arc::new(Mutex::new(Vec::new()));
-    let manager = FakeManager { fetched: Arc::clone(&fetched), };
+    let manager = FakeManager { fetched:  Arc::clone(&fetched),
+                                disabled: HashSet::from(["other".into()]), };
     cx.update(|cx| {
           gpui_kit::component::init(cx);
           cx.set_global(FullTimeTheme::default_theme());
           cx.set_global(PluginManagerHandle::new(manager));
           activity::install(cx);
+          bind_refresh_key(cx);
       });
     let (view, cx) = cx.add_window_view(RootView::new);
     (view, cx, fetched)
@@ -131,22 +162,111 @@ fn late_result_from_an_older_generation_is_discarded(cx: &mut TestAppContext) {
     view.update(cx, |view, cx| {
             let stale = view.fetch_generation;
             view.select_competition("b".into(), cx);
-            view.apply_fetch(stale, CompetitionData::default(), cx);
+            view.apply_fetch(stale, CompetitionData::default(), None, cx);
             assert!(view.is_loading());
         });
 
     assert_eq!(snapshot(cx).in_progress_count, 1);
 }
 
+fn last_error(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<String> {
+    view.read_with(cx, |view, _| {
+            view.last_fetch_error.as_ref().map(ToString::to_string)
+        })
+}
+
 #[gpui_kit::test]
-fn missing_standings_fail_the_activity(cx: &mut TestAppContext) {
+fn partial_failure_keeps_data_and_records_the_error_until_retry(cx: &mut TestAppContext) {
     let (view, cx, fetched) = setup(cx);
     view.update(cx, |view, cx| view.select_competition("broken".into(), cx));
     cx.run_until_parked();
 
-    assert!(matches!(snapshot(cx).entries[0].status, Status::Failed(_)));
-    assert!(fetched.lock()
-                   .is_ok_and(|fetched| fetched.contains(&"broken".into())));
+    assert_eq!(last_error(&view, cx).as_deref(), Some("boom"));
+    assert_eq!(snapshot(cx).entries[0].status,
+               Status::Failed("boom".into()));
+    assert_eq!(view.read_with(cx, |view, _| view.competition_data.matches.len()),
+               3);
+
+    view.update(cx, |view, cx| view.refresh_competition(cx));
+    assert_eq!(last_error(&view, cx), None);
+    cx.run_until_parked();
+    assert_eq!(fetched.lock().map(|fetched| fetched.len()).ok(), Some(3));
+}
+
+#[gpui_kit::test]
+fn refresh_shortcut_fetches_once_and_is_ignored_while_loading(cx: &mut TestAppContext) {
+    let (view, cx, fetched) = setup(cx);
+    cx.run_until_parked();
+    let generation = view.read_with(cx, |view, _| view.fetch_generation);
+
+    cx.simulate_keystrokes(REFRESH_KEY);
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |view, _| view.fetch_generation),
+               generation + 1);
+    assert_eq!(fetched.lock().map(|fetched| fetched.len()).ok(), Some(2));
+
+    view.update(cx, |view, cx| {
+            view.refresh_competition(cx);
+            view.refresh_competition(cx);
+            assert_eq!(view.fetch_generation, generation + 2);
+        });
+}
+
+#[gpui_kit::test]
+fn failed_refresh_keeps_the_data_and_selections(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    view.update(cx, |view, cx| view.select_competition("flaky".into(), cx));
+    cx.run_until_parked();
+    let state = |view: &RootView| {
+        (view.competition_data.name().to_owned(),
+         view.competition_data.matches.len(),
+         view.selected_team_id.clone(),
+         view.selected_fixture_id.clone(),
+         view.selected_matchday_index,
+         view.history_open_rows.clone())
+    };
+    let before = view.update(cx, |view, cx| {
+                         view.open_team("h".into(), cx);
+                         view.open_match("m1".into(), cx);
+                         view.step_matchday(1, cx);
+                         view.toggle_history_row(0, cx);
+                         state(view)
+                     });
+
+    view.update(cx, |view, cx| {
+            view.refresh_competition(cx);
+            assert!(view.is_loading());
+            assert_eq!(state(view), before);
+        });
+    cx.run_until_parked();
+
+    assert_eq!(view.read_with(cx, |view, _| state(view)), before);
+    assert_eq!(last_error(&view, cx).as_deref(), Some("boom"));
+}
+
+#[gpui_kit::test]
+fn toggling_plugins_updates_the_selection_without_a_restart(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    cx.run_until_parked();
+    let toggle = |id: &str, enabled, cx: &mut VisualTestContext| {
+        view.update_in(cx, |view, window, cx| {
+                view.set_plugin_enabled(id, enabled, window, cx);
+                (view.selected_plugin_id.clone(),
+                 view.is_loading(),
+                 view.league_selector_fallback.is_some())
+            })
+    };
+
+    // Another league appearing leaves the current one alone.
+    assert_eq!(toggle("other", true, cx),
+               (Some("fake".into()), false, false));
+    // Losing the selected league moves to the remaining one.
+    assert_eq!(toggle("fake", false, cx),
+               (Some("other".into()), true, false));
+    assert_eq!(toggle("other", false, cx), (None, false, true));
+    cx.run_until_parked();
+    assert_eq!(shown(&view, cx), "");
+    assert_eq!(toggle("fake", true, cx), (Some("fake".into()), true, false));
 }
 
 fn selected(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<usize> {

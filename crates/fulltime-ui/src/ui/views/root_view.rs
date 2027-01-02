@@ -9,6 +9,7 @@
 //! Team screens.
 
 mod fetch;
+mod leagues;
 #[cfg(test)]
 mod tests;
 
@@ -18,19 +19,20 @@ use std::rc::Rc;
 use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Render, SharedString, Subscription, Task, Window, div, px};
-use rust_i18n::t;
+use gpui_kit::{
+    Context, Entity, FocusHandle, Render, SharedString, Subscription, Task, Window, div, px,
+};
 
 use crate::data::theme::{FullTimeTheme, ThemeKey};
+use crate::ui::actions::RefreshCompetition;
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::{AppScreen, MatchTab};
-use crate::ui::plugin_manager::PluginManagerHandle;
 use crate::ui::views::competition_data::{
     CompetitionData, effective_matchday_index, group_matchdays,
 };
+use crate::ui::views::components::fetch_error_banner::render_fetch_error_banner;
 use crate::ui::views::components::league_selector::{
-    CompetitionComboboxState, CompetitionItem, LeagueComboboxState, LeagueItem, competition_index,
-    league_index, render_league_selector,
+    CompetitionComboboxState, CompetitionItem, LeagueComboboxState, render_league_selector,
 };
 use crate::ui::views::components::loading::render_loading_screen;
 use crate::ui::views::header::render_header;
@@ -64,6 +66,10 @@ pub struct RootView {
     /// Activity log entry of the in-flight fetch.
     active_fetch_activity:              Option<u64>,
     is_loading:                         bool,
+    /// Why the last fetch failed, shown in the banner with Retry.
+    last_fetch_error:                   Option<SharedString>,
+    /// Keeps key bindings such as refresh dispatching to this view.
+    focus_handle:                       FocusHandle,
     /// Club shown on the Team screen; `None` means the table leader.
     selected_team_id:                   Option<String>,
     /// Fixture shown on the Match screen; `None` means the default pick.
@@ -72,11 +78,8 @@ pub struct RootView {
     selected_matchday_index:            Option<usize>,
     league_combobox:                    Entity<LeagueComboboxState>,
     competition_combobox:               Entity<CompetitionComboboxState>,
-    /// Set once at construction if the plugin host is unavailable or no
-    /// leagues are loaded; `render_league_selector` shows this in place of
-    /// the comboboxes. Leagues are only enumerated at startup - see
-    /// `docs/openspec.md`'s scope note on live plugin enable/disable not yet
-    /// refreshing this list.
+    /// Shown in place of the comboboxes while the plugin host is unavailable
+    /// or no leagues are loaded.
     league_selector_fallback:           Option<SharedString>,
     _league_combobox_subscription:      Subscription,
     _competition_combobox_subscription: Subscription,
@@ -89,23 +92,8 @@ pub struct RootView {
 
 impl RootView {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let (league_items, league_selector_fallback) = if !cx.has_global::<PluginManagerHandle>() {
-            (Vec::new(), Some(SharedString::from(t!("league_selector.unavailable").to_string())))
-        }
-        else {
-            let leagues: Vec<LeagueItem> = cx.global::<PluginManagerHandle>()
-                                             .lock()
-                                             .available_leagues()
-                                             .into_iter()
-                                             .map(LeagueItem::from)
-                                             .collect();
-            if leagues.is_empty() {
-                (leagues, Some(SharedString::from(t!("league_selector.none_loaded").to_string())))
-            }
-            else {
-                (leagues, None)
-            }
-        };
+        let league_items = leagues::available(cx);
+        let league_selector_fallback = leagues::fallback(&league_items, cx);
 
         let league_combobox = cx.new(|cx| {
                                     ComboboxState::new(SearchableVec::new(league_items.clone()),
@@ -158,6 +146,8 @@ impl RootView {
                               _fetch_task: None,
                               active_fetch_activity: None,
                               is_loading: false,
+                              last_fetch_error: None,
+                              focus_handle: cx.focus_handle(),
                               selected_team_id: None,
                               selected_fixture_id: None,
                               selected_matchday_index: None,
@@ -168,6 +158,8 @@ impl RootView {
                               _competition_combobox_subscription:
                                   competition_combobox_subscription,
                               _activity_subscription: activity_subscription };
+
+        window.focus(&view.focus_handle, cx);
 
         // Auto-select the first available league/competition, if any, so
         // the Standings screen shows real data immediately rather than
@@ -197,52 +189,6 @@ impl RootView {
             self.active_screen = AppScreen::Plugins;
         }
         cx.notify();
-    }
-
-    /// Selects `plugin_id` as the active league, auto-selecting its most
-    /// recent competition, and fetches that competition's data.
-    pub fn select_league(&mut self, plugin_id: String, window: &mut Window,
-                         cx: &mut Context<Self>) {
-        let leagues: Vec<LeagueItem> = if cx.has_global::<PluginManagerHandle>() {
-            cx.global::<PluginManagerHandle>()
-              .lock()
-              .available_leagues()
-              .into_iter()
-              .map(LeagueItem::from)
-              .collect()
-        }
-        else {
-            Vec::new()
-        };
-        let competitions: Vec<CompetitionItem> = if cx.has_global::<PluginManagerHandle>() {
-            cx.global::<PluginManagerHandle>()
-              .lock()
-              .competitions(&plugin_id)
-              .into_iter()
-              .map(CompetitionItem::from)
-              .collect()
-        }
-        else {
-            Vec::new()
-        };
-
-        let league_ix = league_index(&leagues, &plugin_id);
-        let competition_id = competitions.first()
-                                         .map(|competition| competition.id.clone());
-        let competition_ix = competition_id.as_deref()
-                                           .and_then(|id| competition_index(&competitions, id));
-
-        self.league_combobox.update(cx, |state, cx| {
-                                state.set_selected_indices(league_ix, window, cx)
-                            });
-        self.competition_combobox.update(cx, |state, cx| {
-                                     state.set_items(SearchableVec::new(competitions), window, cx);
-                                     state.set_selected_indices(competition_ix, window, cx);
-                                 });
-
-        self.selected_plugin_id = Some(plugin_id);
-        self.selected_competition_id = competition_id;
-        self.refetch_competition(cx);
     }
 
     /// Selects `competition_id` within the currently-selected league and
@@ -324,17 +270,34 @@ impl Render for RootView {
         let matchday = self.selected_matchday_index;
         let is_loading = self.is_loading;
         let show_competition = self.selected_plugin_id.is_some();
+        let can_refresh = self.can_refresh();
+        let fetch_error = self.last_fetch_error
+                              .clone()
+                              .filter(|_| {
+                                  matches!(active_screen,
+                                           AppScreen::Standings
+                                           | AppScreen::Match
+                                           | AppScreen::History
+                                           | AppScreen::Team)
+                              })
+                              .map(|message| render_fetch_error_banner(&colors, message, cx));
 
         div().flex()
              .flex_col()
              .size_full()
              .bg(colors.desktop_bg)
+             .track_focus(&self.focus_handle)
+             .on_action(cx.listener(|this, _: &RefreshCompetition, _window, cx| {
+                              this.refresh_competition(cx);
+                          }))
              .child(render_header(&colors, active_screen, theme.key, cx))
              .child(render_league_selector(&colors,
                                            &self.league_combobox,
                                            &self.competition_combobox,
                                            show_competition,
-                                           self.league_selector_fallback.clone()))
+                                           self.league_selector_fallback.clone(),
+                                           can_refresh,
+                                           cx))
              .child(div().id("content-area")
                          .flex()
                          .flex_col()
@@ -343,13 +306,16 @@ impl Render for RootView {
                          .overflow_y_scroll()
                          .p(px(20.0))
                          .gap(px(20.0))
+                         .children(fetch_error)
                          .child(match active_screen {
                                     // Player and Plugins don't use competition data.
                                     AppScreen::Standings
                                     | AppScreen::Match
                                     | AppScreen::History
                                     | AppScreen::Team
-                                        if is_loading =>
+                                        if is_loading
+                                           && data.standings.is_none()
+                                           && data.matches.is_empty() =>
                                     {
                                         render_loading_screen(&colors, active_screen, cx)
                                     }
@@ -375,6 +341,10 @@ impl Render for RootView {
                                         render_plugins_screen(&colors, cx).into_any_element()
                                     }
                                 }))
-             .child(render_status_bar(&colors, active_screen, footer_text(&data, is_loading), cx))
+             .child(render_status_bar(&colors,
+                                      active_screen,
+                                      footer_text(&data, is_loading),
+                                      can_refresh,
+                                      cx))
     }
 }

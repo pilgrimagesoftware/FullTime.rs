@@ -10,7 +10,7 @@ use gpui_kit::component::progress::ProgressCircle;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::{Icon, Selectable as _, Sizable as _, Size};
 use gpui_kit::prelude::*;
-use gpui_kit::{Anchor, Context, div, px};
+use gpui_kit::{Anchor, Context, WeakEntity, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;
@@ -43,7 +43,7 @@ pub fn footer_text(data: &CompetitionData, is_loading: bool) -> String {
 /// right. `active_screen` is only used to highlight the Plugins button
 /// while that screen is open.
 pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen, text: String,
-                         cx: &mut Context<RootView>)
+                         can_refresh: bool, cx: &mut Context<RootView>)
                          -> impl IntoElement {
     let footer = div().text_size(px(11.0))
                       .text_color(colors.text_tertiary)
@@ -68,12 +68,15 @@ pub fn render_status_bar(colors: &ColorTokens, active_screen: AppScreen, text: S
                                             })
                                             .unwrap_or_default();
 
-    let utility_buttons = div().flex()
-                               .items_center()
-                               .gap(px(4.0))
-                               .child(plugins_button)
-                               .child(render_activity_button(colors, in_progress_count > 0))
-                               .child(render_alerts_button(colors, has_unread));
+    let utility_buttons =
+        div().flex()
+             .items_center()
+             .gap(px(4.0))
+             .child(plugins_button)
+             .child(render_activity_button(colors, in_progress_count > 0))
+             .child(render_alerts_button(colors,
+                                         has_unread,
+                                         can_refresh.then(|| cx.weak_entity())));
 
     StatusBar::new().flex_none()
                     .px(px(12.0))
@@ -109,7 +112,9 @@ fn render_activity_button(colors: &ColorTokens, is_in_progress: bool) -> impl In
 /// unread-dot overlay, opening a popover listing only `Failed` entries
 /// (newest first) when clicked. Opening the popover clears the unread
 /// indicator via [`ActivityController::set_alerts_panel_open`].
-fn render_alerts_button(colors: &ColorTokens, has_unread: bool) -> impl IntoElement {
+fn render_alerts_button(colors: &ColorTokens, has_unread: bool,
+                        retry: Option<WeakEntity<RootView>>)
+                        -> impl IntoElement {
     let colors_for_content = colors.clone();
 
     let trigger =
@@ -135,7 +140,7 @@ fn render_alerts_button(colors: &ColorTokens, has_unread: bool) -> impl IntoElem
                 let entries = cx.try_global::<ActivityControllerHandle>()
                                 .map(|handle| handle.0.read(cx).alert_history_snapshot().entries)
                                 .unwrap_or_default();
-                render_alert_history_panel(&colors_for_content, &entries)
+                render_alert_history_panel(&colors_for_content, &entries, retry.clone())
             });
 
     if has_unread {

@@ -35,6 +35,8 @@ pub fn setup(cx: &mut App) {
                   KeyBinding::new("cmd-m", Minimize, None),
                   KeyBinding::new("ctrl-cmd-f", ToggleFullscreen, None)]);
 
+    bind_refresh_key(cx);
+
     cx.on_action::<Quit>(|_, cx| cx.quit());
     cx.on_action::<HideApplication>(|_, cx| cx.hide());
     cx.on_action::<HideOthers>(|_, cx| cx.hide_other_apps());

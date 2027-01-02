@@ -4,10 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code), Codex (openai.com/c
 
 ## Project Overview
 
-A native desktop app for Bundesliga football league tables and scores, built with GPUI (the UI
-framework behind Zed) and `gpui-component`. Data comes from the OpenLigaDB REST API (planned,
-not yet wired into the UI). See `README.md` for the workspace layout, dev commands, and
-architecture overview.
+A native desktop app for football league tables and scores, built with `gpui-kit` on GPUI (the UI
+framework behind Zed). League data comes from WASI Component Model plugins implementing
+`fulltime-plugin-api`; Bundesliga is the bundled plugin. See `README.md` for the workspace layout,
+dev commands, and architecture overview.
+
+## UI Controls
+
+Use `gpui-kit` controls (`gpui_kit::component::*`) by default. Get the user's explicit approval before
+building any custom UI control, including when a `gpui-kit` control has a bug or limitation. See
+[ADR 0004](https://github.com/pilgrimagesoftware/FullTime/blob/master/docs/adr/0004-prefer-gpui-kit-controls-over-custom-components.md).
 
 ## Local Gate
 

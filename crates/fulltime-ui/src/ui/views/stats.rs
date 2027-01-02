@@ -2,17 +2,17 @@
 //! leaderboards and match highlights derived from the fetched competition.
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Div, ElementId, SharedString, Stateful, div, px};
+use gpui_kit::{AnyElement, Context, Div, ElementId, Entity, SharedString, Stateful, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::ColorTokens;
 use crate::ui::app_state::AppScreen;
+use crate::ui::views::club_table::{ClubTableState, render_club_table};
 use crate::ui::views::competition_data::CompetitionData;
 use crate::ui::views::competition_stats::{
-    FormTableRow, LeagueStats, MatchHighlight, TeamMetric, compute_league_stats,
+    LeagueStats, MatchHighlight, TeamMetric, compute_league_stats,
 };
 use crate::ui::views::components::fixture::team_avatar;
-use crate::ui::views::components::form_dots::render_form_dots;
 use crate::ui::views::components::hero::render_hero;
 use crate::ui::views::components::stat_grid::{StatCell, render_stat_grid};
 use crate::ui::views::root_view::RootView;
@@ -20,7 +20,7 @@ use crate::ui::views::root_view::RootView;
 /// Renders the League Stats screen, or an empty state until a match of the
 /// competition has finished.
 pub fn render_stats_screen(colors: &ColorTokens, data: &CompetitionData,
-                           cx: &mut Context<RootView>)
+                           form_table: &Entity<ClubTableState>, cx: &mut Context<RootView>)
                            -> AnyElement {
     let stats = compute_league_stats(data);
     let eyebrow = match data.name() {
@@ -38,7 +38,8 @@ pub fn render_stats_screen(colors: &ColorTokens, data: &CompetitionData,
     }
 
     screen.child(render_stat_grid(&summary_cells(&stats), cx))
-          .child(render_form_table(colors, &stats.form_table, cx))
+          .child(titled_card(colors, "form_table").flex_none()
+                                                  .child(render_club_table(form_table, cx)))
           .child(div().flex()
                       .gap(px(12.0))
                       .child(render_leaders(colors, "top_attack", &stats.top_attack, cx))
@@ -114,40 +115,6 @@ fn club(colors: &ColorTokens, short_name: &str, name: &str) -> Div {
          .gap(px(6.0))
          .child(team_avatar(colors, short_name, 20.0))
          .child(SharedString::from(name.to_owned()))
-}
-
-fn render_form_table(colors: &ColorTokens, table: &[FormTableRow], cx: &mut Context<RootView>)
-                     -> impl IntoElement + use<> {
-    let rows: Vec<_> = table.iter()
-                            .enumerate()
-                            .map(|(ix, entry)| {
-                                let team_id = entry.team_id.clone();
-                                let difference =
-                                    i32::from(entry.goals_for) - i32::from(entry.goals_against);
-
-                                row(colors, ("stats-form", ix))
-                     .on_click(cx.listener(move |this, _event, _window, cx| {
-                                     this.open_team(team_id.clone(), cx);
-                                 }))
-                     .child(div().w(px(24.0)).child((ix + 1).to_string()))
-                     .child(club(colors, &entry.team_short_name, &entry.team_name))
-                     .child(div().w(px(64.0)).child(render_form_dots(&entry.form)))
-                     .child(div().w(px(40.0)).child(format!("{difference:+}")))
-                     .child(div().w(px(40.0))
-                                 .font_weight(gpui_kit::FontWeight::BOLD)
-                                 .child(entry.points.to_string()))
-                            })
-                            .collect();
-    let header = div().flex()
-                      .gap(px(8.0))
-                      .child(div().w(px(24.0)).child(muted(colors, "#".to_owned())))
-                      .child(muted(colors, t!("stats.club").to_string()).flex_1())
-                      .child(muted(colors, t!("stats.form").to_string()).w(px(64.0)))
-                      .child(muted(colors, t!("stats.goal_difference").to_string()).w(px(40.0)))
-                      .child(muted(colors, t!("stats.points").to_string()).w(px(40.0)));
-
-    titled_card(colors, "form_table").child(header)
-                                     .children(rows)
 }
 
 fn render_leaders(colors: &ColorTokens, key: &'static str, leaders: &[TeamMetric],

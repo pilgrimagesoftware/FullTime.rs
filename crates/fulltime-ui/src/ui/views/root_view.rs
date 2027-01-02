@@ -11,6 +11,8 @@
 mod fetch;
 mod leagues;
 #[cfg(test)]
+mod table_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::HashSet;
@@ -20,7 +22,8 @@ use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Context, Entity, FocusHandle, Render, SharedString, Subscription, Task, Window, div, px,
+    Context, Entity, FocusHandle, Focusable as _, Render, SharedString, Subscription, Task, Window,
+    div, px,
 };
 
 use crate::data::preferences::{PreferencesStore, UserPreferences};
@@ -28,9 +31,11 @@ use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::actions::RefreshCompetition;
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::{AppScreen, MatchTab};
+use crate::ui::views::club_table::{ClubRow, ClubTableState, new_form_table, new_standings_table};
 use crate::ui::views::competition_data::{
     CompetitionData, effective_matchday_index, group_matchdays,
 };
+use crate::ui::views::competition_stats::compute_league_stats;
 use crate::ui::views::components::fetch_error_banner::render_fetch_error_banner;
 use crate::ui::views::components::league_selector::{LeagueComboboxState, render_league_selector};
 use crate::ui::views::components::loading::render_loading_screen;
@@ -40,7 +45,7 @@ use crate::ui::views::history::render_history_screen;
 use crate::ui::views::match_view::render_match_screen;
 use crate::ui::views::player::render_player_screen;
 use crate::ui::views::plugins::render_plugins_screen;
-use crate::ui::views::standings::render_standings_screen;
+use crate::ui::views::standings::{render_standings_screen, standings_rows};
 use crate::ui::views::stats::render_stats_screen;
 use crate::ui::views::status_bar::{footer_text, render_status_bar};
 use crate::ui::views::team::render_team_screen;
@@ -79,6 +84,10 @@ pub struct RootView {
     selected_fixture_id:           Option<String>,
     /// Matchday picked in the Standings stepper; `None` means the default one.
     selected_matchday_index:       Option<usize>,
+    /// Persisted so sorting, widths and selection survive re-renders; see
+    /// [`Self::sync_tables`].
+    standings_table:               Entity<ClubTableState>,
+    form_table:                    Entity<ClubTableState>,
     league_combobox:               Entity<LeagueComboboxState>,
     season_picker:                 Entity<SeasonPickerState>,
     /// Shown in place of the comboboxes while the plugin host is unavailable
@@ -127,6 +136,9 @@ impl RootView {
                                           cx.observe(&entity, |_view, _entity, cx| cx.notify())
                                       });
 
+        let standings_table = new_standings_table(window, cx);
+        let form_table = new_form_table(window, cx);
+
         let mut view = Self { active_screen: AppScreen::Standings,
                               active_match_tab: MatchTab::Summary,
                               history_open_rows: HashSet::new(),
@@ -144,6 +156,8 @@ impl RootView {
                               team_show_all_fixtures: false,
                               selected_fixture_id: None,
                               selected_matchday_index: None,
+                              standings_table,
+                              form_table,
                               league_combobox,
                               season_picker,
                               league_selector_fallback,
@@ -152,12 +166,44 @@ impl RootView {
                               _activity_subscription: activity_subscription };
 
         window.focus(&view.focus_handle, cx);
+        view.sync_tables(cx);
 
         // Select the saved league, or else the first one, so the Standings
         // screen shows real data without opening the selector first.
         view.restore_selection(&league_items, window, cx);
 
         view
+    }
+
+    /// Loads the current competition data into the tables. Call whenever
+    /// `competition_data` changes.
+    fn sync_tables(&mut self, cx: &mut Context<Self>) {
+        let standings = standings_rows(&self.competition_data);
+        let form = (1..).zip(&compute_league_stats(&self.competition_data).form_table)
+                        .map(|(position, row)| ClubRow::form(position, row))
+                        .collect();
+        for (table, rows) in [(&self.standings_table, standings), (&self.form_table, form)] {
+            table.update(cx, |table, cx| {
+                     table.delegate_mut().set_rows(rows);
+                     // Positions now belong to other rows.
+                     table.clear_selection(cx);
+                     table.refresh(cx);
+                 });
+        }
+    }
+
+    /// Takes focus back from a table that's no longer on screen, so key
+    /// bindings such as refresh still reach this view.
+    fn reclaim_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let hidden = [(&self.standings_table, AppScreen::Standings),
+                      (&self.form_table, AppScreen::Stats)];
+        if hidden.into_iter()
+                 .any(|(table, screen)| {
+                     screen != self.active_screen && table.focus_handle(cx).is_focused(window)
+                 })
+        {
+            window.focus(&self.focus_handle, cx);
+        }
     }
 
     pub fn set_screen(&mut self, screen: AppScreen, cx: &mut Context<Self>) {
@@ -275,7 +321,8 @@ impl RootView {
 }
 
 impl Render for RootView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.reclaim_focus(window, cx);
         let theme = cx.global::<FullTimeTheme>().clone();
         let colors = theme.colors.clone();
         let active_screen = self.active_screen;
@@ -340,7 +387,11 @@ impl Render for RootView {
                                         render_loading_screen(&colors, active_screen, cx)
                                     }
                                     AppScreen::Standings => {
-                                        render_standings_screen(&colors, &data, matchday, cx)
+                                        render_standings_screen(&colors,
+                                                                &data,
+                                                                matchday,
+                                                                &self.standings_table,
+                                                                cx)
                                     }
                                     AppScreen::Match => render_match_screen(&colors,
                                                                             &data,
@@ -359,7 +410,9 @@ impl Render for RootView {
                                                                           team_id.as_deref(),
                                                                           show_all_fixtures,
                                                                           cx),
-                                    AppScreen::Stats => render_stats_screen(&colors, &data, cx),
+                                    AppScreen::Stats => {
+                                        render_stats_screen(&colors, &data, &self.form_table, cx)
+                                    }
                                     AppScreen::Plugins => {
                                         render_plugins_screen(&colors, cx).into_any_element()
                                     }

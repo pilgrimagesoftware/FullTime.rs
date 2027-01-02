@@ -51,6 +51,18 @@ screen:
   team: Team
   stats: Stats
   plugins: Plugins
+table:
+  position: "#"
+  club: Club
+  played: P
+  won: W
+  drawn: D
+  lost: L
+  goals_for: GF
+  goals_against: GA
+  goal_difference: GD
+  points: Pts
+  form: Form
 stats:
   empty: No completed matches yet.
   none_yet: None yet.
@@ -58,10 +70,6 @@ stats:
   total_goals: Total goals
   goals_per_match: Goals / match
   form_table: Last 5 form table
-  club: Club
-  form: Form
-  goal_difference: GD
-  points: Pts
   top_attack: Top attack
   best_defense: Best defense
   clean_sheets: Clean sheets

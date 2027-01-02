@@ -24,6 +24,7 @@ pub mod ui {
     pub mod plugin_manager;
     pub mod widgets;
     pub mod views {
+        pub mod club_table;
         pub mod components {
             pub mod activity_panel;
             pub mod alert_history_panel;

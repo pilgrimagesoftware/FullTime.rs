@@ -6,13 +6,14 @@ use super::RootView;
 use crate::data::theme::FullTimeTheme;
 use crate::ui::activity::{self, ActivitySnapshot, Status};
 use crate::ui::plugin_manager::{
-    CompetitionSummary, FixtureSnapshot, LeagueSummary, PluginManager, PluginManagerHandle,
-    PluginSummary, StandingsSnapshot,
+    CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
+    PluginManagerHandle, PluginSummary, StandingsSnapshot,
 };
 use crate::ui::views::competition_data::CompetitionData;
 
-/// Serves competitions `a`, `b` and `broken` (which has no standings), and
-/// logs which competitions had standings fetched.
+/// Serves competitions `a`, `b` and `broken` (which has no standings), each
+/// with three matchdays of which the second is current, and logs which
+/// competitions had standings fetched.
 struct FakeManager {
     fetched: Arc<Mutex<Vec<String>>>,
 }
@@ -49,12 +50,30 @@ impl PluginManager for FakeManager {
     }
 
     fn fetch_fixtures(&mut self, _plugin_id: &str, _competition_id: &str) -> Vec<FixtureSnapshot> {
-        Vec::new()
+        use FixtureStatusSnapshot::{Finished, Scheduled};
+        (1..).zip([Finished, Scheduled, Scheduled])
+             .map(|(day, status)| fixture(day, status))
+             .collect()
     }
 
     fn fetch_results(&mut self, _plugin_id: &str, _competition_id: &str) -> Vec<FixtureSnapshot> {
         Vec::new()
     }
+}
+
+fn fixture(day: u8, status: FixtureStatusSnapshot) -> FixtureSnapshot {
+    FixtureSnapshot { id: format!("m{day}"),
+                      group: Some(format!("{day}. Spieltag")),
+                      kickoff: format!("2026-08-{day:02}T15:30:00Z"),
+                      home_team_id: "h".into(),
+                      home_name: "Home".into(),
+                      home_short_name: "H".into(),
+                      away_team_id: "w".into(),
+                      away_name: "Away".into(),
+                      away_short_name: "W".into(),
+                      venue: None,
+                      status,
+                      score: None }
 }
 
 /// A view whose startup fetch of competition `a` hasn't run yet.
@@ -128,4 +147,34 @@ fn missing_standings_fail_the_activity(cx: &mut TestAppContext) {
     assert!(matches!(snapshot(cx).entries[0].status, Status::Failed(_)));
     assert!(fetched.lock()
                    .is_ok_and(|fetched| fetched.contains(&"broken".into())));
+}
+
+fn selected(view: &Entity<RootView>, cx: &mut VisualTestContext) -> Option<usize> {
+    view.read_with(cx, |view, _| view.selected_matchday_index)
+}
+
+#[gpui_kit::test]
+fn matchday_stepper_moves_clamps_and_resets(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    cx.run_until_parked();
+
+    // Default is the second matchday (index 1).
+    for (delta, expected) in [(-1, 0), (-1, 0), (1, 1), (1, 2), (1, 2)] {
+        view.update(cx, |view, cx| view.step_matchday(delta, cx));
+        assert_eq!(selected(&view, cx), Some(expected));
+    }
+    view.update(cx, |view, cx| view.reset_matchday(cx));
+    assert_eq!(selected(&view, cx), None);
+}
+
+#[gpui_kit::test]
+fn switching_competition_clears_the_matchday_selection(cx: &mut TestAppContext) {
+    let (view, cx, _) = setup(cx);
+    cx.run_until_parked();
+    view.update(cx, |view, cx| {
+            view.step_matchday(1, cx);
+            view.select_competition("b".into(), cx);
+        });
+
+    assert_eq!(selected(&view, cx), None);
 }

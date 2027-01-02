@@ -9,7 +9,9 @@
 //! runtime out of the UI crate's dependency graph, the same way it has no
 //! direct dependency on league-data types.
 
-use gpui_kit::{App, Global};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gpui_kit::Global;
 
 /// A plugin as the Plugins screen displays it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,18 +107,19 @@ pub struct CompetitionSummary {
 /// Lists and toggles installed plugins, and exposes the league/competition
 /// selection + standings fetch wired up so far. Implemented by
 /// `fulltime-core`.
-pub trait PluginManager: 'static {
+pub trait PluginManager: Send + 'static {
     /// Every discovered plugin (bundled and user-installed), in whatever
     /// order the implementation finds natural — the screen sorts for
     /// display.
     fn list(&self) -> Vec<PluginSummary>;
 
-    /// Enables or disables `id`, taking effect immediately. Implementations
-    /// log and otherwise silently ignore a failure (e.g. an unknown `id`);
-    /// the next [`Self::list`] call reflects whatever actually happened.
-    /// `cx` lets implementations record the outcome into the activity log
-    /// (see `crate::ui::activity`).
-    fn set_enabled(&mut self, id: &str, enabled: bool, cx: &mut App);
+    /// Enables or disables `id`, taking effect immediately.
+    ///
+    /// # Errors
+    /// Returns a description of the failure (e.g. an unknown `id`).
+    /// Implementations must not touch GPUI state here: the caller holds the
+    /// manager lock, and records the outcome after releasing it.
+    fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), String>;
 
     /// Every currently loaded and enabled plugin, as a league the selector
     /// can offer. Empty if no plugin is loaded.
@@ -142,9 +145,31 @@ pub trait PluginManager: 'static {
     fn fetch_results(&mut self, plugin_id: &str, competition_id: &str) -> Vec<FixtureSnapshot>;
 }
 
-/// [`gpui_kit::Global`] wrapper so a boxed [`PluginManager`] can be registered
+/// A [`PluginManager`] shared between the UI thread and background fetches.
+pub type SharedPluginManager = Arc<Mutex<Box<dyn PluginManager>>>;
+
+/// Locks `manager`, recovering from poisoning so that one panicked call
+/// doesn't take the UI down with it.
+pub fn lock_manager(manager: &SharedPluginManager) -> MutexGuard<'_, Box<dyn PluginManager>> {
+    manager.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// [`gpui_kit::Global`] wrapper so a [`SharedPluginManager`] can be registered
 /// with `cx.set_global`. Absent entirely (no global set) means the plugin
 /// host runtime isn't compiled in for this build.
-pub struct PluginManagerHandle(pub Box<dyn PluginManager>);
+pub struct PluginManagerHandle(pub SharedPluginManager);
+
+impl PluginManagerHandle {
+    /// Wraps `manager` for sharing.
+    pub fn new(manager: impl PluginManager) -> Self {
+        Self(Arc::new(Mutex::new(Box::new(manager))))
+    }
+
+    /// Locks the manager; see [`lock_manager`]. Blocks while a background
+    /// fetch is inside a plugin call.
+    pub fn lock(&self) -> MutexGuard<'_, Box<dyn PluginManager>> {
+        lock_manager(&self.0)
+    }
+}
 
 impl Global for PluginManagerHandle {}

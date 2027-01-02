@@ -8,20 +8,24 @@
 //! fetched once per selection and shared by the Standings, Match, History and
 //! Team screens.
 
+mod fetch;
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use gpui_kit::component::combobox::{ComboboxEvent, ComboboxState};
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Render, SharedString, Subscription, Window, div, px};
+use gpui_kit::{Context, Entity, Render, SharedString, Subscription, Task, Window, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::activity::ActivityControllerHandle;
 use crate::ui::app_state::{AppScreen, MatchTab};
 use crate::ui::plugin_manager::PluginManagerHandle;
-use crate::ui::views::competition_data::{CompetitionData, merge_fixtures};
+use crate::ui::views::competition_data::CompetitionData;
 use crate::ui::views::components::league_selector::{
     CompetitionComboboxState, CompetitionItem, LeagueComboboxState, LeagueItem, competition_index,
     league_index, render_league_selector,
@@ -50,6 +54,13 @@ pub struct RootView {
     /// The selected competition's fetched data, cached here so re-rendering
     /// doesn't re-fetch over the network every frame.
     competition_data:                   Rc<CompetitionData>,
+    /// Bumped on every fetch; results from an older value are discarded.
+    fetch_generation:                   u64,
+    /// The in-flight fetch. Replacing it cancels calls not yet started.
+    _fetch_task:                        Option<Task<()>>,
+    /// Activity log entry of the in-flight fetch.
+    active_fetch_activity:              Option<u64>,
+    is_loading:                         bool,
     /// Club shown on the Team screen; `None` means the table leader.
     selected_team_id:                   Option<String>,
     /// Fixture shown on the Match screen; `None` means the default pick.
@@ -78,7 +89,7 @@ impl RootView {
         }
         else {
             let leagues: Vec<LeagueItem> = cx.global::<PluginManagerHandle>()
-                                             .0
+                                             .lock()
                                              .available_leagues()
                                              .into_iter()
                                              .map(LeagueItem::from)
@@ -138,6 +149,10 @@ impl RootView {
                               selected_plugin_id: None,
                               selected_competition_id: None,
                               competition_data: Rc::default(),
+                              fetch_generation: 0,
+                              _fetch_task: None,
+                              active_fetch_activity: None,
+                              is_loading: false,
                               selected_team_id: None,
                               selected_fixture_id: None,
                               league_combobox,
@@ -184,7 +199,7 @@ impl RootView {
                          cx: &mut Context<Self>) {
         let leagues: Vec<LeagueItem> = if cx.has_global::<PluginManagerHandle>() {
             cx.global::<PluginManagerHandle>()
-              .0
+              .lock()
               .available_leagues()
               .into_iter()
               .map(LeagueItem::from)
@@ -194,8 +209,8 @@ impl RootView {
             Vec::new()
         };
         let competitions: Vec<CompetitionItem> = if cx.has_global::<PluginManagerHandle>() {
-            cx.global_mut::<PluginManagerHandle>()
-              .0
+            cx.global::<PluginManagerHandle>()
+              .lock()
               .competitions(&plugin_id)
               .into_iter()
               .map(CompetitionItem::from)
@@ -229,26 +244,6 @@ impl RootView {
     pub fn select_competition(&mut self, competition_id: String, cx: &mut Context<Self>) {
         self.selected_competition_id = Some(competition_id);
         self.refetch_competition(cx);
-    }
-
-    fn refetch_competition(&mut self, cx: &mut Context<Self>) {
-        let data = match (&self.selected_plugin_id, &self.selected_competition_id) {
-            (Some(plugin_id), Some(competition_id)) if cx.has_global::<PluginManagerHandle>() => {
-                let manager = &mut cx.global_mut::<PluginManagerHandle>().0;
-                let standings = manager.fetch_standings(plugin_id, competition_id);
-                let fixtures = manager.fetch_fixtures(plugin_id, competition_id);
-                let results = manager.fetch_results(plugin_id, competition_id);
-                CompetitionData { standings,
-                                  matches: merge_fixtures(fixtures, results) }
-            }
-            _ => CompetitionData::default(),
-        };
-        self.competition_data = Rc::new(data);
-        // Selections and open rows refer to the previous competition.
-        self.selected_team_id = None;
-        self.selected_fixture_id = None;
-        self.history_open_rows.clear();
-        cx.notify();
     }
 
     /// Shows `team_id` on the Team screen.

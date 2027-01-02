@@ -18,6 +18,13 @@ status_bar:
   plugins_tooltip: Plugins
   activity_tooltip: Activity
   alerts_tooltip: Alerts
+activity:
+  loading_competition: Loading competition data
+  competition_load_failed: Could not load the standings.
+  plugin_enabled: "Plugin %{id} enabled"
+  plugin_disabled: "Plugin %{id} disabled"
+  plugin_enable_failed: "Plugin %{id} failed to enable"
+  plugin_disable_failed: "Plugin %{id} failed to disable"
 activity_panel:
   empty: No activity yet.
   status_in_progress: In progress

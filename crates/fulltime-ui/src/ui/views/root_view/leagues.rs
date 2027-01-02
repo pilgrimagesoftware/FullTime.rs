@@ -1,4 +1,4 @@
-//! Keeps the league/competition comboboxes in step with the loaded plugins.
+//! Keeps the league combobox and season picker in step with the loaded plugins.
 
 use gpui_kit::component::searchable_list::SearchableVec;
 use gpui_kit::{App, Context, SharedString, Window};
@@ -7,9 +7,7 @@ use rust_i18n::t;
 use super::RootView;
 use crate::data::preferences::PreferencesStore;
 use crate::ui::plugin_manager::PluginManagerHandle;
-use crate::ui::views::components::league_selector::{
-    CompetitionItem, LeagueItem, competition_index, league_index,
-};
+use crate::ui::views::components::league_selector::{LeagueItem, league_index};
 
 /// The leagues currently offered by loaded plugins.
 pub(super) fn available(cx: &App) -> Vec<LeagueItem> {
@@ -67,30 +65,27 @@ impl RootView {
     fn select_league_with_competition(&mut self, plugin_id: String, preferred: Option<String>,
                                       window: &mut Window, cx: &mut Context<Self>) {
         let leagues = available(cx);
-        let competitions: Vec<CompetitionItem> =
-            cx.try_global::<PluginManagerHandle>()
-              .map(|handle| handle.lock().competitions(&plugin_id))
-              .unwrap_or_default()
-              .into_iter()
-              .map(CompetitionItem::from)
-              .collect();
+        let competitions = cx.try_global::<PluginManagerHandle>()
+                             .map(|handle| handle.lock().competitions(&plugin_id))
+                             .unwrap_or_default();
 
         let league_ix = league_index(&leagues, &plugin_id);
-        let competition_id = preferred.filter(|id| competition_index(&competitions, id).is_some())
-                                      .or_else(|| {
-                                          competitions.first()
-                                                      .map(|competition| competition.id.clone())
-                                      });
-        let competition_ix = competition_id.as_deref()
-                                           .and_then(|id| competition_index(&competitions, id));
+        let competition_id =
+            preferred.filter(|id| competitions.iter().any(|competition| competition.id == *id))
+                     .or_else(|| {
+                         competitions.first()
+                                     .map(|competition| competition.id.clone())
+                     });
 
         self.league_combobox.update(cx, |state, cx| {
                                 state.set_selected_indices(league_ix, window, cx)
                             });
-        self.competition_combobox.update(cx, |state, cx| {
-                                     state.set_items(SearchableVec::new(competitions), window, cx);
-                                     state.set_selected_indices(competition_ix, window, cx);
-                                 });
+        self.season_picker.update(cx, |picker, cx| {
+                              picker.set_competitions(competitions,
+                                                      competition_id.clone(),
+                                                      window,
+                                                      cx);
+                          });
 
         self.selected_plugin_id = Some(plugin_id);
         self.selected_competition_id = competition_id;
@@ -121,12 +116,9 @@ impl RootView {
                 self.selected_plugin_id = None;
                 self.selected_competition_id = None;
                 self.save_selection(cx);
-                self.competition_combobox.update(cx, |state, cx| {
-                                             state.set_items(SearchableVec::new(Vec::new()),
-                                                             window,
-                                                             cx);
-                                             state.set_selected_indices(None, window, cx);
-                                         });
+                self.season_picker.update(cx, |picker, cx| {
+                                      picker.set_competitions(Vec::new(), None, window, cx);
+                                  });
                 // Supersedes any fetch in flight and clears the data.
                 self.refetch_competition(cx);
             }

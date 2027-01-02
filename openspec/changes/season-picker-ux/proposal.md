@@ -1,23 +1,23 @@
 ## Why
 
-The current season picker is a basic select control, which becomes tedious as soon as the available season list grows beyond a few recent years. Users need a fast way to find, narrow, and order seasons without cluttering the toolbar.
+Under the plugin-driven shell (`header.rs` + `league_selector.rs`), a league plugin can return many historical competitions/seasons (e.g. `1. Fußball-Bundesliga 2025/2026`, `2024/2025`, cups, or tournament editions). The current `CompetitionComboboxState` in `league_selector.rs` supports plain text search only: users cannot sort chronologically vs. alphabetically, narrow by decade/recent seasons/custom year range, or inspect long multi-season lists without cluttering the selector bar.
 
 ## What Changes
 
-- Replace the simple season select UX with a discoverable, disclosable picker surface.
-- Add season search so users can quickly find a season by year or name fragment.
-- Add season filtering so users can reduce the visible list to only desired season ranges or matching season types.
-- Add configurable sorting with at least:
-  - A-Z collation by display name.
-  - Intelligent chronological sorting based on year or year ranges found in the season name.
-- Preserve a compact default toolbar control while making advanced controls easy to discover.
-- Keep the selected season behavior compatible with existing table/matches/teams flows.
+- Replace the plain competition combobox in `league_selector.rs` with a dedicated, discoverable `SeasonPicker` (`views/components/season_picker.rs`) built on `gpui-kit` primitives.
+- Parse years and year ranges from each `CompetitionSummary.name` so the picker works across any plugin's competition naming format (`YYYY/YYYY`, `YYYY-YY`, single years, or non-year labels).
+- Add competition/season search by visible label, preset filters (All, Current Decade, Last 5 Seasons), and custom inclusive year-range filtering, with a clear-filters action and empty state.
+- Add configurable sorting:
+  - Case-insensitive A–Z collation by display label.
+  - Intelligent chronological sorting (newest-first and oldest-first) by parsed year/year-range, falling back to label collation when no year is present.
+- Keep the default selector-bar trigger compact with a visible disclosure chevron, and expose a visible disclosable "Options" row inside the popover for sort/filter controls.
+- Preserve existing `RootView::select_competition` behavior and keep the currently selected competition active even if an active filter hides it from the visible list.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `season-picker-ux`: Searchable, filterable, and sortable season selection with a disclosable advanced UI.
+- `season-picker-ux`: Searchable, filterable, and sortable competition/season selection with a disclosable options row in the league selector bar.
 
 ### Modified Capabilities
 
@@ -25,15 +25,7 @@ The current season picker is a basic select control, which becomes tedious as so
 
 ## Impact
 
-- `crates/fulltime-ui/src/ui/views/toolbar.rs`: Replace the placeholder season control with a dedicated season-picker component.
-- `crates/fulltime-ui/src/ui/views/season_picker.rs` (new): Picker trigger, popover, search, filter, and sort UI, built on `gpui-component`'s popover/list primitives.
-- `crates/fulltime-ui/src/data/seasons.rs`: `available_seasons()` (see `bundesliga-sports-ui`) stays the data source; no data-layer changes are required unless season metadata grows beyond plain year values.
-- Visual behavior in the toolbar and any future season selection surfaces.
-
-## Follow-up: superseded by `ui-skeleton`
-
-The `ui-skeleton` change (implemented) removed `crates/fulltime-ui/src/ui/views/sidebar.rs` and
-`toolbar.rs`, replacing them with a single persistent header (`header.rs`) and per-screen content
-views. This proposal's references to `sidebar.rs`/`toolbar.rs` above are stale and need revision
-against the new header-based shell (`AppScreen` enum, `header.rs`, `views/components/`) before
-implementation starts.
+- `crates/fulltime-ui/src/ui/views/components/season_picker.rs` (new, plus tests module if needed to stay under the 500-line file limit): `SeasonOption` model, year parser, search/filter/sort logic, and `SeasonPicker` entity/view.
+- `crates/fulltime-ui/src/ui/views/components/league_selector.rs`: swap the competition combobox slot to render `SeasonPicker` while keeping league combobox and refresh control layout stable at 960px minimum window width.
+- `crates/fulltime-ui/src/ui/views/root_view.rs` & `root_view/leagues.rs`: wire `SeasonPicker` selection callback to `RootView::select_competition` and sync available `CompetitionSummary` items when the active league changes.
+- `crates/fulltime-ui/locales/`: add i18n strings for picker labels, sort modes, filter presets, and empty state.

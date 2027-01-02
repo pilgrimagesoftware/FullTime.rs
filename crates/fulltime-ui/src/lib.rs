@@ -35,6 +35,7 @@ pub mod ui {
             pub mod legend;
             pub mod loading;
             pub mod matchday_rail;
+            pub mod season_picker;
             pub mod stat_grid;
             pub mod tab_bar;
         }

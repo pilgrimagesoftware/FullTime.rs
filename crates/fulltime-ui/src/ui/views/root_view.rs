@@ -5,8 +5,8 @@
 //! history rows, and the league/competition selection) so the header,
 //! selector, and content views can read and mutate it via `cx.listener`/
 //! `Entity::update`. The selected competition's standings and matches are
-//! fetched once per selection and shared by the Standings, Match, History and
-//! Team screens.
+//! fetched once per selection and shared by the Standings, Match, History,
+//! Team and Stats screens.
 
 mod fetch;
 mod leagues;
@@ -42,6 +42,7 @@ use crate::ui::views::match_view::render_match_screen;
 use crate::ui::views::player::render_player_screen;
 use crate::ui::views::plugins::render_plugins_screen;
 use crate::ui::views::standings::render_standings_screen;
+use crate::ui::views::stats::render_stats_screen;
 use crate::ui::views::status_bar::{footer_text, render_status_bar};
 use crate::ui::views::team::render_team_screen;
 
@@ -305,7 +306,8 @@ impl Render for RootView {
                                            AppScreen::Standings
                                            | AppScreen::Match
                                            | AppScreen::History
-                                           | AppScreen::Team)
+                                           | AppScreen::Team
+                                           | AppScreen::Stats)
                               })
                               .map(|message| render_fetch_error_banner(&colors, message, cx));
 
@@ -340,6 +342,7 @@ impl Render for RootView {
                                     | AppScreen::Match
                                     | AppScreen::History
                                     | AppScreen::Team
+                                    | AppScreen::Stats
                                         if is_loading
                                            && data.standings.is_none()
                                            && data.matches.is_empty() =>
@@ -366,6 +369,7 @@ impl Render for RootView {
                                                                           team_id.as_deref(),
                                                                           show_all_fixtures,
                                                                           cx),
+                                    AppScreen::Stats => render_stats_screen(&colors, &data, cx),
                                     AppScreen::Plugins => {
                                         render_plugins_screen(&colors, cx).into_any_element()
                                     }

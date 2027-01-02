@@ -9,6 +9,7 @@ use crate::data::preferences::{PreferencesStore, UserPreferences};
 use crate::data::theme::{FullTimeTheme, ThemeKey};
 use crate::ui::actions::{REFRESH_KEY, bind_refresh_key};
 use crate::ui::activity::{self, ActivitySnapshot, Status};
+use crate::ui::app_state::AppScreen;
 use crate::ui::plugin_manager::{
     CompetitionSummary, FixtureSnapshot, FixtureStatusSnapshot, LeagueSummary, PluginManager,
     PluginManagerHandle, PluginSummary, ScoreSnapshot, StandingsRowSnapshot, StandingsSnapshot,
@@ -448,4 +449,26 @@ fn theme_and_selection_changes_are_saved(cx: &mut TestAppContext) {
     assert_eq!(on_disk(&dir),
                UserPreferences { theme: ThemeKey::PitchNight,
                                  ..UserPreferences::default() });
+}
+
+#[gpui_kit::test]
+fn stats_replaces_player_in_the_nav_and_renders(cx: &mut TestAppContext) {
+    assert!(AppScreen::PRIMARY_NAV.contains(&AppScreen::Stats));
+    assert!(!AppScreen::PRIMARY_NAV.contains(&AppScreen::Player));
+
+    let (view, cx, _) = setup(cx);
+    // Loading, then the empty state: no fetched match has a score.
+    view.update(cx, |view, cx| view.set_screen(AppScreen::Stats, cx));
+    cx.run_until_parked();
+
+    let finished = FixtureSnapshot { score: Some(ScoreSnapshot { home: 2, away: 0 }),
+                                     ..fixture(1, FixtureStatusSnapshot::Finished) };
+    view.update(cx, |view, cx| {
+            let data = CompetitionData { standings: None,
+                                         matches:   vec![finished], };
+            view.apply_fetch(view.fetch_generation, data, None, cx);
+        });
+    cx.run_until_parked();
+
+    assert!(view.read_with(cx, |view, _| view.active_screen == AppScreen::Stats));
 }

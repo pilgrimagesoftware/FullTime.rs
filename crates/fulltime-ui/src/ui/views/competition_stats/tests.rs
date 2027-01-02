@@ -176,8 +176,7 @@ fn leader_lists_rank_attack_defense_and_clean_sheets() {
     assert_eq!(values(&league.top_attack), [("a", 13), ("c", 3), ("b", 1)]);
     assert_eq!(values(&league.best_defense),
                [("c", 1), ("a", 4), ("b", 12)]);
-    assert_eq!(values(&league.clean_sheet_leaders),
-               [("a", 3), ("c", 2), ("b", 0)]);
+    assert_eq!(values(&league.clean_sheet_leaders), [("a", 3), ("c", 2)]);
 }
 
 #[test]
@@ -195,4 +194,11 @@ fn league_totals_and_match_lists_are_capped_and_ordered() {
     assert_eq!(ids(&league.highest_scoring), ["m4", "m5", "m1", "m3", "m2"]);
     assert_eq!(league.highest_scoring[0].label, "b – a");
     assert_eq!(league.highest_scoring[0].score_line, "1 - 5");
+}
+
+#[test]
+fn clubs_without_a_clean_sheet_are_not_listed() {
+    let league = compute_league_stats(&data(vec![played(1, "a", "b", (1, 1))]));
+
+    assert!(league.clean_sheet_leaders.is_empty());
 }

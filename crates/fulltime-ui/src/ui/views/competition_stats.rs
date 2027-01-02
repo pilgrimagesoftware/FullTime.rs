@@ -332,7 +332,9 @@ pub fn compute_league_stats(data: &CompetitionData) -> LeagueStats {
                   form_table,
                   top_attack: leaders(&table, |s| goals(s, |r| r.goals_for), Reverse),
                   best_defense: leaders(&table, |s| goals(s, |r| r.goals_against), |v| v),
-                  clean_sheet_leaders: leaders(&table, |s| Some(s.clean_sheets), Reverse),
+                  clean_sheet_leaders: leaders(&table,
+                                               |s| Some(s.clean_sheets).filter(|&n| n > 0),
+                                               Reverse),
                   biggest_wins: top_matches(highlights.iter().filter(|h| h.margin > 0).cloned(),
                                             |h| (Reverse(h.margin), Reverse(h.total_goals))),
                   highest_scoring: top_matches(highlights.iter().cloned(), |h| {

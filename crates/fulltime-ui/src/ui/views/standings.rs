@@ -1,9 +1,9 @@
 //! Standings screen: hero band + two-column body (standings table, matchday
 //! rail, top-scorers shell). The table and rail render the selected
 //! competition's fetched data, falling back to mockup content without it. The
-//! top-scorers panel is always a mockup: the plugin schema has no players. The
-//! results grid is a CSS-grid-based table (structured rows/columns, not one-off
-//! flexbox rows) rather than a virtualized `DataTable`, which proved
+//! plugin schema has no players, so with live data the top-scorers panel says
+//! so. The results grid is a CSS-grid-based table (structured rows/columns, not
+//! one-off flexbox rows) rather than a virtualized `DataTable`, which proved
 //! unreliable for this small, static row set.
 
 use gpui_kit::component::group_box::{GroupBox, GroupBoxVariants as _};
@@ -143,6 +143,7 @@ pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
         None => (t!("standings.no_league").to_string(), "2025/26".to_owned(), placeholder_table()),
     };
     let club_count = rows.len();
+    let has_live_data = data.standings.is_some() || !data.matches.is_empty();
 
     div().flex()
          .flex_col()
@@ -174,7 +175,7 @@ pub fn render_standings_screen(colors: &ColorTokens, data: &CompetitionData,
                                  .w(px(300.0))
                                  .flex_none()
                                  .child(render_matchday_rail(colors, &data.matches, matchday, cx))
-                                 .child(render_top_scorers(colors, cx))))
+                                 .child(render_top_scorers(colors, has_live_data, cx))))
          .into_any_element()
 }
 
@@ -302,11 +303,20 @@ pub fn card_group_box(cx: &App) -> GroupBox {
                    .content_style(content_style.style().clone())
 }
 
-fn render_top_scorers(colors: &ColorTokens, cx: &App) -> impl IntoElement + use<> {
-    card_group_box(cx).child(div().text_size(px(14.5))
-                                  .font_weight(gpui_kit::FontWeight::BOLD)
-                                  .child(t!("standings.top_scorers").to_string()))
-                      .children((1..=5).map(|i| render_top_scorer_row(colors, i)))
+fn render_top_scorers(colors: &ColorTokens, has_live_data: bool, cx: &App)
+                      -> impl IntoElement + use<> {
+    let card = card_group_box(cx).child(div().text_size(px(14.5))
+                                             .font_weight(gpui_kit::FontWeight::BOLD)
+                                             .child(t!("standings.top_scorers").to_string()));
+
+    if has_live_data {
+        card.child(div().text_size(px(12.0))
+                        .text_color(colors.text_secondary)
+                        .child(t!("standings.top_scorers_unsupported").to_string()))
+    }
+    else {
+        card.children((1..=5).map(|i| render_top_scorer_row(colors, i)))
+    }
 }
 
 fn render_top_scorer_row(colors: &ColorTokens, i: u8) -> impl IntoElement {

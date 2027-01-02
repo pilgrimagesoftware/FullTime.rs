@@ -47,6 +47,7 @@ pub mod ui {
         pub mod plugins;
         pub mod root_view;
         pub mod standings;
+        pub mod stats;
         pub mod status_bar;
         pub mod team;
     }

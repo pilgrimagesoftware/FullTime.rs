@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.2.0] - 2027-01-02
+
+### Added
+
+- Use Zilla Slab as the body font
+- Bound plugin execution and block non-public fetches
+- Cut over match, history and team views to plugin data
+- Remove the plugin-host feature flag
+- Fetch competition data off the UI thread
+- Add standings matchday stepper and loading states
+- Add manual refresh, live plugin toggle and fetch retry
+- Persist theme and league/competition selection
+- Add competition stats engine and team season statistics
+- Add League Stats screen and drop placeholder nav and scorers
+
+### Changed
+
+- Move registry tests into their own file
+
+### Fixed
+
+- Resolve Cargo 1.100.1 manifest warnings
+- Stop status bar clipping and center macOS traffic lights
+- Honor CARGO_TARGET_DIR in fixture harness and vendor script
+- Keep view state and data across same-competition refresh
+
 ## [0.1.0] - 2027-01-01
 
 ### Added

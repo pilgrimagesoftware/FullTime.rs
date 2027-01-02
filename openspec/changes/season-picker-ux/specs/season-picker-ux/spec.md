@@ -1,81 +1,81 @@
 ## ADDED Requirements
 
-### Requirement: Searchable season picker
+### Requirement: Searchable competition/season picker
 
-The system SHALL provide a season picker that allows users to search available seasons by visible season label.
+The system SHALL provide a competition/season picker in the league selector bar that allows users to search available plugin competitions by visible label.
 
-#### Scenario: Search narrows the season list
+#### Scenario: Search narrows the visible list
 
-- **WHEN** the user opens the season picker and enters text that matches one or more season labels
-- **THEN** the picker displays only seasons whose visible labels match the search text
+- **WHEN** the user opens the picker and enters text matching one or more competition labels
+- **THEN** the picker displays only entries whose visible labels match the search text (case-insensitively)
 
 #### Scenario: Search has no matches
 
-- **WHEN** the user enters text that matches no available season label
-- **THEN** the picker displays an empty state indicating that no seasons match
+- **WHEN** the user enters text matching no available competition label
+- **THEN** the picker displays an empty state indicating that no entries match
 
-### Requirement: Filterable season picker
+### Requirement: Filterable competition/season picker
 
-The system SHALL provide controls that reduce the visible season list to a desired subset.
+The system SHALL provide controls that reduce the visible list to a desired subset by year metadata parsed from competition labels.
 
 #### Scenario: Preset filter is applied
 
-- **WHEN** the user selects a preset season filter
-- **THEN** the picker displays only seasons that satisfy that preset
+- **WHEN** the user selects a preset filter (`Current Decade` or `Last 5 Seasons`)
+- **THEN** the picker displays only competitions whose parsed year metadata satisfies that preset
 
 #### Scenario: Custom year range filter is applied
 
-- **WHEN** the user enters a custom year range
-- **THEN** the picker displays only seasons whose parsed year or year range intersects the custom range
+- **WHEN** the user enters a custom year range (`from` and/or `to`)
+- **THEN** the picker displays only competitions whose parsed year or year range intersects the inclusive custom range
 
 #### Scenario: Filters can be cleared
 
 - **WHEN** the user clears the active filter
-- **THEN** the picker returns to showing all seasons that match the current search text
+- **THEN** the picker returns to showing all competitions that match the current search text
 
-### Requirement: Sortable season picker
+### Requirement: Sortable competition/season picker
 
-The system SHALL provide season sorting modes for A-Z collation and intelligent chronological sorting.
+The system SHALL provide sorting modes for case-insensitive A–Z collation and intelligent chronological sorting (newest-first and oldest-first).
 
 #### Scenario: A-Z sort is selected
 
-- **WHEN** the user selects A-Z sorting
-- **THEN** the picker orders visible seasons by locale-aware collation of the visible season label
+- **WHEN** the user selects A–Z sorting
+- **THEN** the picker orders visible competitions by case-insensitive label order
 
 #### Scenario: Year-aware sort is selected
 
-- **WHEN** the user selects year-aware sorting
-- **THEN** the picker orders visible seasons using year or year ranges parsed from the visible season label
+- **WHEN** the user selects year-aware descending or ascending sorting
+- **THEN** the picker orders visible competitions using years or year ranges parsed from the visible label
 
-#### Scenario: Season label has no year
+#### Scenario: Label has no year
 
-- **WHEN** a season label does not contain a parseable year
-- **THEN** the picker keeps that season selectable and falls back to label collation for its relative order
+- **WHEN** a competition label does not contain a parseable year
+- **THEN** the picker keeps that competition selectable and falls back to case-insensitive label order for its relative position
 
 ### Requirement: Disclosable advanced controls
 
-The system SHALL keep search, filter, and sort controls in a disclosable picker surface that is compact in the default header state and easy to discover when opened.
+The system SHALL keep search, filter, and sort controls in a disclosable popover surface that is compact in the closed selector bar and discoverable when opened.
 
-#### Scenario: Header remains compact
+#### Scenario: Selector bar remains compact
 
 - **WHEN** the picker is closed
-- **THEN** the header shows only a compact season trigger with the selected season and an affordance indicating more controls are available
+- **THEN** the league selector bar shows a compact trigger displaying the selected competition and a chevron affordance without overflowing at 960px width
 
 #### Scenario: Advanced controls are discoverable
 
-- **WHEN** the user opens the season picker
-- **THEN** the picker shows a visible control or row for expanding sorting and filtering options without requiring hidden gestures
+- **WHEN** the user opens the picker popover
+- **THEN** the popover shows a visible "Options" disclosure control for expanding sort and filter controls without hidden gestures
 
-### Requirement: Season selection compatibility
+### Requirement: Competition selection compatibility
 
-The system SHALL preserve existing season selection behavior for table, matches, teams, and detail views.
+The system SHALL preserve existing competition selection behavior across Standings, Matches, Teams, Stats, and History screens.
 
-#### Scenario: User selects a filtered season
+#### Scenario: User selects a filtered competition
 
-- **WHEN** the user selects a season from a searched, filtered, or sorted list
-- **THEN** the selected season becomes the app season and existing views refresh through the current season context
+- **WHEN** the user selects a competition from a searched, filtered, or sorted list
+- **THEN** `RootView::select_competition` triggers with that competition ID, the popover closes, and existing views refresh normally
 
 #### Scenario: Current selection is excluded by filter
 
-- **WHEN** the active filter excludes the currently selected season
-- **THEN** the app keeps the current selected season until the user explicitly selects another season
+- **WHEN** an active filter or search excludes the currently selected competition
+- **THEN** the app keeps the currently selected competition until the user explicitly selects another one

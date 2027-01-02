@@ -78,6 +78,21 @@ league_selector:
   select_competition: Select competition
   search: Search...
   refresh: Refresh
+season_picker:
+  options: Options
+  sort: Sort
+  sort_newest: Newest
+  sort_oldest: Oldest
+  sort_name: A–Z
+  filter: Filter
+  filter_all: All
+  filter_decade: Current decade
+  filter_last5: Last 5 seasons
+  from_year: From year
+  to_year: To year
+  clear: Clear filters
+  empty: No competitions match.
+  count: "Showing %{shown} of %{total}"
 match_tab:
   summary: Summary
   lineups: Lineups

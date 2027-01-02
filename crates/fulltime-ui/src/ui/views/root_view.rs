@@ -32,10 +32,9 @@ use crate::ui::views::competition_data::{
     CompetitionData, effective_matchday_index, group_matchdays,
 };
 use crate::ui::views::components::fetch_error_banner::render_fetch_error_banner;
-use crate::ui::views::components::league_selector::{
-    CompetitionComboboxState, CompetitionItem, LeagueComboboxState, render_league_selector,
-};
+use crate::ui::views::components::league_selector::{LeagueComboboxState, render_league_selector};
 use crate::ui::views::components::loading::render_loading_screen;
+use crate::ui::views::components::season_picker::{SeasonPickerState, SeasonSelected};
 use crate::ui::views::header::render_header;
 use crate::ui::views::history::render_history_screen;
 use crate::ui::views::match_view::render_match_screen;
@@ -48,50 +47,50 @@ use crate::ui::views::team::render_team_screen;
 
 /// Top-level GPUI view for the FullTime main window.
 pub struct RootView {
-    active_screen:                      AppScreen,
-    active_match_tab:                   MatchTab,
-    history_open_rows:                  HashSet<usize>,
+    active_screen:                 AppScreen,
+    active_match_tab:              MatchTab,
+    history_open_rows:             HashSet<usize>,
     /// The screen to return to when the Plugins screen (a status-bar
     /// utility screen, not one of the header's primary nav tabs) is closed.
     /// Only updated when *entering* Plugins from elsewhere — see
     /// [`Self::toggle_plugins_screen`].
-    pre_plugins_screen:                 AppScreen,
-    selected_plugin_id:                 Option<String>,
-    selected_competition_id:            Option<String>,
+    pre_plugins_screen:            AppScreen,
+    selected_plugin_id:            Option<String>,
+    selected_competition_id:       Option<String>,
     /// The selected competition's fetched data, cached here so re-rendering
     /// doesn't re-fetch over the network every frame.
-    competition_data:                   Rc<CompetitionData>,
+    competition_data:              Rc<CompetitionData>,
     /// Bumped on every fetch; results from an older value are discarded.
-    fetch_generation:                   u64,
+    fetch_generation:              u64,
     /// The in-flight fetch. Replacing it cancels calls not yet started.
-    _fetch_task:                        Option<Task<()>>,
+    _fetch_task:                   Option<Task<()>>,
     /// Activity log entry of the in-flight fetch.
-    active_fetch_activity:              Option<u64>,
-    is_loading:                         bool,
+    active_fetch_activity:         Option<u64>,
+    is_loading:                    bool,
     /// Why the last fetch failed, shown in the banner with Retry.
-    last_fetch_error:                   Option<SharedString>,
+    last_fetch_error:              Option<SharedString>,
     /// Keeps key bindings such as refresh dispatching to this view.
-    focus_handle:                       FocusHandle,
+    focus_handle:                  FocusHandle,
     /// Club shown on the Team screen; `None` means the table leader.
-    selected_team_id:                   Option<String>,
+    selected_team_id:              Option<String>,
     /// Whether the Team screen lists every fixture of the club.
-    team_show_all_fixtures:             bool,
+    team_show_all_fixtures:        bool,
     /// Fixture shown on the Match screen; `None` means the default pick.
-    selected_fixture_id:                Option<String>,
+    selected_fixture_id:           Option<String>,
     /// Matchday picked in the Standings stepper; `None` means the default one.
-    selected_matchday_index:            Option<usize>,
-    league_combobox:                    Entity<LeagueComboboxState>,
-    competition_combobox:               Entity<CompetitionComboboxState>,
+    selected_matchday_index:       Option<usize>,
+    league_combobox:               Entity<LeagueComboboxState>,
+    season_picker:                 Entity<SeasonPickerState>,
     /// Shown in place of the comboboxes while the plugin host is unavailable
     /// or no leagues are loaded.
-    league_selector_fallback:           Option<SharedString>,
-    _league_combobox_subscription:      Subscription,
-    _competition_combobox_subscription: Subscription,
+    league_selector_fallback:      Option<SharedString>,
+    _league_combobox_subscription: Subscription,
+    _season_picker_subscription:   Subscription,
     /// Re-renders the status bar's activity/alerts buttons when the
     /// activity log changes. `None` if the activity controller isn't
     /// installed (shouldn't happen outside tests — `app::run` installs it
     /// unconditionally before opening the window).
-    _activity_subscription:             Option<Subscription>,
+    _activity_subscription:        Option<Subscription>,
 }
 
 impl RootView {
@@ -105,13 +104,7 @@ impl RootView {
                                                        window,
                                                        cx).searchable(true)
                                 });
-        let competition_combobox =
-            cx.new(|cx| {
-                  ComboboxState::new(SearchableVec::new(Vec::<CompetitionItem>::new()),
-                                     Vec::new(),
-                                     window,
-                                     cx).searchable(true)
-              });
+        let season_picker = cx.new(|cx| SeasonPickerState::new(window, cx));
 
         let league_combobox_subscription =
             cx.subscribe_in(&league_combobox,
@@ -123,16 +116,11 @@ impl RootView {
                                     view.select_league(plugin_id, window, cx);
                                 }
                             });
-        let competition_combobox_subscription =
-            cx.subscribe_in(&competition_combobox,
-                            window,
-                            |view, _emitter, event, _window, cx| {
-                                if let ComboboxEvent::Confirm(values) = event
-                                   && let Some(competition_id) = values.first().cloned()
-                                {
-                                    view.select_competition(competition_id, cx);
-                                }
-                            });
+        let season_picker_subscription =
+            cx.subscribe(&season_picker,
+                         |view, _picker, event: &SeasonSelected, cx| {
+                             view.select_competition(event.0.clone(), cx);
+                         });
 
         let activity_subscription = cx.has_global::<ActivityControllerHandle>().then(|| {
                                           let entity = cx.global::<ActivityControllerHandle>().0.clone();
@@ -157,11 +145,10 @@ impl RootView {
                               selected_fixture_id: None,
                               selected_matchday_index: None,
                               league_combobox,
-                              competition_combobox,
+                              season_picker,
                               league_selector_fallback,
                               _league_combobox_subscription: league_combobox_subscription,
-                              _competition_combobox_subscription:
-                                  competition_combobox_subscription,
+                              _season_picker_subscription: season_picker_subscription,
                               _activity_subscription: activity_subscription };
 
         window.focus(&view.focus_handle, cx);
@@ -196,6 +183,9 @@ impl RootView {
     /// Selects `competition_id` within the currently-selected league and
     /// fetches its data.
     pub fn select_competition(&mut self, competition_id: String, cx: &mut Context<Self>) {
+        self.season_picker.update(cx, |picker, cx| {
+                              picker.set_selected(competition_id.clone(), cx);
+                          });
         self.selected_competition_id = Some(competition_id);
         self.save_selection(cx);
         self.refetch_competition(cx);
@@ -322,7 +312,7 @@ impl Render for RootView {
              .child(render_header(&colors, active_screen, theme.key, cx))
              .child(render_league_selector(&colors,
                                            &self.league_combobox,
-                                           &self.competition_combobox,
+                                           &self.season_picker,
                                            show_competition,
                                            self.league_selector_fallback.clone(),
                                            can_refresh,

@@ -1,98 +1,50 @@
 ## Context
 
-The toolbar (`crates/fulltime-ui/src/ui/views/toolbar.rs`) will expose season selection alongside league selection, a refresh control, and a live-match badge (see `bundesliga-sports-ui`). A native `select`-equivalent works for a handful of recent years, but it will not scale if seasons include historical data, named competitions, or ranges from multiple sources. The picker must remain compact because it shares toolbar space with those other controls.
+The app shell renders a persistent `header.rs` (brand, screen nav, theme toggle) above `components/league_selector.rs` (League combobox, Competition selector, Refresh button). Each loaded plugin supplies `Vec<CompetitionSummary>` (`id: String`, `name: String`), where each entry typically identifies a competition and season (e.g., `"1. Fußball-Bundesliga 2025/2026"`).
 
-The change is UI-layer-only. `available_seasons()` already returns a plain `Vec<i32>` (see `bundesliga-sports-ui`'s data layer); this change wraps that in a picker view and preserves the existing "selecting a season updates `NavState`" contract without touching the data layer, unless a future data source returns richer season metadata.
+This change upgrades the competition selector slot in `league_selector.rs` to a rich `SeasonPicker` built with `gpui-kit` `1.2.0` primitives, without changing `fulltime-plugin-api` or the plugin data layer.
 
 ## Goals / Non-Goals
 
 **Goals:**
-
-- Make season selection searchable, filterable, and sortable.
-- Keep the default toolbar UI compact.
-- Make advanced controls disclosable but obvious enough to discover.
-- Support both simple numeric seasons and richer display names that contain one or more years.
-- Keep keyboard and pointer interaction practical for desktop use.
+- Make competition/season selection searchable, filterable, and sortable across any plugin's `CompetitionSummary` list.
+- Keep the closed trigger compact in `league_selector.rs` at the minimum desktop window width (`960px`).
+- Make sort and filter controls disclosable via a visible "Options" row inside the popover so they are discoverable without cluttering the selector bar.
+- Handle both multi-year labels (`2025/2026`, `2025-26`), single-year labels (`World Cup 2026`), and labels with no parseable year.
+- Respect the repo's 500-line Rust file limit (`make size-check`) by separating pure model/logic/tests from UI rendering if needed.
 
 **Non-Goals:**
-
-- Redesign the entire toolbar or app shell.
-- Add a new data-layer entry point for season metadata.
-- Persist season picker preferences across app launches unless implementation can do so without changing the existing `AppViewState` persistence (see `bundesliga-sports-ui`).
-- Support touch/mobile-specific picker behavior; the app has desktop window constraints.
+- Extending `fulltime-plugin-api` with a separate `season` parameter.
+- Redesigning `header.rs` or the league combobox.
+- Persisting filter/sort picker state across app launches.
 
 ## Decisions
 
-### 1. Extract a dedicated season-picker view
+### 1. Dedicated `season_picker` component module under `views/components/`
+Add `crates/fulltime-ui/src/ui/views/components/season_picker.rs` (with sibling `season_picker_model.rs` or `season_picker/tests.rs` as needed to stay well under 500 lines per file). Keep `league_selector.rs` responsible only for bar layout.
 
-**Decision**: Add `crates/fulltime-ui/src/ui/views/season_picker.rs` exposing a `render_season_picker(seasons: &[SeasonOption], selected: i32, colors: &ColorTokens, cx) -> impl IntoElement` function (or a small `Entity`-backed component if internal open/search/sort state needs to persist across renders — see Decision 2). `toolbar.rs` keeps ownership of layout and passes the season list, current selection, and a selection callback.
-
-**Rationale**: Search, filter, sort mode, popover open/close state, and keyboard handling are enough complexity to justify a focused module, matching the file-per-view convention already established by `title_bar.rs`/`sidebar.rs`/`status_bar.rs`.
-
-**Alternative considered**: Keep all logic inline in `toolbar.rs`. Rejected because it would mix toolbar layout with picker-specific interaction state.
-
-### 2. Compact trigger plus popover, backed by a small `Entity`
-
-**Decision**: The toolbar shows a compact season trigger button that displays the selected season. Activating it opens a `gpui-component` popover anchored to the trigger. The popover contains a search input, the season list, and a visible "Options" disclosure row for sorting/filtering controls. Because open/closed state, search text, and sort/filter mode must survive across renders, this is a `SeasonPicker` `Entity<SeasonPicker>` (a small `Render`-implementing struct), not a stateless render function.
-
-**Rationale**: This keeps the toolbar dense and stable while making the enhanced controls discoverable. Users see that additional controls exist without paying the full visual cost by default.
-
-**Alternative considered**: Always show search and sort controls directly in the toolbar. Rejected because the toolbar would become crowded and less scannable.
-
-### 3. `SeasonOption` view model
-
-**Decision**: Convert the current `Vec<i32>` seasons into a view model at the picker boundary:
-
+### 2. Pure `SeasonOption` model and year parser
+Map each `CompetitionSummary` into:
 ```rust
-struct SeasonOption {
-    value: i32,
-    label: SharedString,
-    sort_years: Vec<i32>,
+pub struct SeasonOption {
+    pub id: String,
+    pub label: SharedString,
+    pub sort_years: Vec<i32>,
 }
 ```
+Parse 4-digit years (`1850..=2199`) and two-digit range suffixes like `2025-26` or `2025/26` (expanding the second token into `2026`) from `label`. If no year is found, `sort_years` is empty and the item stays selectable, falling back to case-insensitive label ordering.
 
-The initial label remains `YYYY/YYYY + 1`. The year parser should work against labels rather than only numeric values so it continues to work if labels become richer later.
+### 3. Filter-before-sort pipeline
+Apply search (case-insensitive substring match on `label`) and active filter (`All`, `CurrentDecade`, `Last5Seasons`, or `CustomRange { from: Option<i32>, to: Option<i32> }` with inclusive range intersection against `sort_years`) before applying the selected sort mode (`YearDesc` default, `YearAsc`, or `NameAsc`). Items without `sort_years` are excluded by year-based filters when a year filter is active and included under `All`.
 
-**Rationale**: Sorting and filtering need a consistent shape. Keeping this conversion at the picker boundary avoids touching `available_seasons()` while giving room for future metadata.
+### 4. Compact trigger + `gpui-kit` popover with disclosable Options row
+Use `Entity<SeasonPickerState>` owned by `RootView` to persist open/closed state, search input, options-expanded toggle, sort mode, and filter state across renders. Render a compact trigger button showing the currently selected competition label + chevron affordance. When opened, show search input, visible "Options" disclosure row (expanding sort mode buttons + filter preset buttons + custom `from`/`to` year inputs + Clear button), result count ("Showing N of M"), and scrollable selectable list with an empty state when 0 items match.
 
-**Alternative considered**: Change `available_seasons()` to return `SeasonOption`s directly. Rejected for this change because the requirement is UX behavior, not a data-layer change.
-
-### 4. Sorting modes
-
-**Decision**: Support at least two sort modes:
-
-- `NameAsc`: case-insensitive A-Z ordering by label using `str::to_lowercase` comparison (no ICU/`Intl.Collator` equivalent is in the dependency tree, and season labels are ASCII digits/slashes, so a full locale-aware collator isn't warranted).
-- `YearDesc`/`YearAsc`: intelligent chronological sorting by parsed year or year range. The primary year is the first year-like token found in the label; ties fall back to the full parsed range, then label ordering.
-
-**Rationale**: A-Z is predictable for named seasons; year-aware sorting handles labels such as `2025/2026`, `2025-26`, `1999`, and `DFB Pokal 2024`.
-
-**Alternative considered**: Only sort numeric values. Rejected because the request explicitly calls out intelligent sorting by year or years found in the name.
-
-### 5. Search and filters are applied before sorting
-
-**Decision**: Search and filters reduce the candidate list first; sorting then orders the remaining list.
-
-**Rationale**: This is the most predictable data-table style behavior and keeps counts easy to explain: "showing N of M seasons".
-
-**Filter baseline**:
-
-- All seasons.
-- Current decade.
-- Last 5 seasons.
-- Custom year range with `from` and `to` numeric inputs.
-
-The implementation can adjust labels if the real season list makes different presets more useful, but it must keep at least one quick preset and one custom range option.
+### 5. Selection preservation
+Selecting an item emits a selection event wired to `RootView::select_competition(id, cx)`, closes the popover, and restores focus to the trigger. Changing filters or search never clears `RootView`'s active `selected_competition_id` even when the selected item is currently filtered out.
 
 ## Risks / Trade-offs
 
-- **Popover complexity in a dense toolbar** -> Keep dimensions fixed, use a constrained max height, and test at the configured minimum window width (960px, see `bundesliga-sports-ui`).
-- **Ambiguous year parsing** -> Document parser behavior and fall back to name ordering when no year is found.
-- **Too many controls hidden behind disclosure** -> The trigger should include a visible chevron affordance, and the popover should show an "Options" row even when collapsed.
-- **`available_seasons()` currently returns only four seasons** -> Build against the same component behavior with synthetic long lists in unit tests so the massive-list case is covered.
-
-## Migration Plan
-
-1. Add the `SeasonPicker` entity and helper functions for label generation, year parsing, sorting, searching, and filtering.
-2. Replace the season placeholder in `toolbar.rs` with the picker while preserving the existing season-selection callback into `NavState`.
-3. Add focused unit tests for sorting, search, and filters using a long synthetic season list.
-4. Verify the toolbar at normal and minimum desktop window widths.
+- **500-line file limit (`make size-check`)** -> Keep `root_view.rs` lean and split `season_picker` into focused submodules (`mod.rs`, `model.rs`, `tests.rs`) if approaching 400 lines.
+- **Popover / input primitives in `gpui-kit` 1.2.0** -> Reuse existing `gpui-kit` components (`Popover`, `InputState`/`Input`, `Button`) rather than inventing custom overlay positioning.
+- **Ambiguous labels without years** -> Documented fallback to case-insensitive label order; unit tested explicitly.

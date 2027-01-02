@@ -18,7 +18,7 @@
 
 ## 4. Integration verification
 
-- [ ] 4.1 Run `make all` in `Apps/rust` (including `fmt-check`, `size-check` keeping every `.rs` file <=500 lines, `declared-check`, `pins-check`, `lint`, `test`, `build`) and confirm zero warnings and all tests passing.
+- [x] 4.1 Run `make all` in `Apps/rust` (including `fmt-check`, `size-check` keeping every `.rs` file <=500 lines, `declared-check`, `pins-check`, `lint`, `test`, `build`) and confirm zero warnings and all tests passing.
 
 ## Workflow follow-up
 

@@ -132,7 +132,7 @@ fn a_filtered_out_selection_stays_selected(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     picker.read_with(cx, |picker, cx| {
-              assert_eq!(picker.search.read(cx).value(), "");
+              assert_eq!(picker.list.read(cx).delegate().len(), 1);
               assert_eq!(picker.selected_id(), Some("Liga 2025/26"));
           });
 }
@@ -186,14 +186,55 @@ fn keyboard_opens_into_search_and_choosing_returns_to_the_trigger(cx: &mut TestA
     cx.run_until_parked();
     assert!(is_open(cx));
     cx.simulate_input("26/27");
-    assert_eq!(picker.read_with(cx, |picker, cx| picker.search.read(cx).value()),
-               "26/27");
-
-    picker.update(cx, |picker, cx| picker.choose("Liga 2026/27".into(), cx));
     cx.run_until_parked();
+    assert_eq!(picker.read_with(cx, |picker, cx| picker.list.read(cx).delegate().len()),
+               1);
+
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    assert_eq!(picker.read_with(cx, |picker, _| picker.selected_id.clone())
+                     .as_deref(),
+               Some("Liga 2026/27"));
     assert!(!is_open(cx));
 
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert!(is_open(cx), "focus did not return to the trigger");
+}
+
+#[gpui_kit::test]
+fn the_list_follows_the_filter_and_restores_on_clear(cx: &mut TestAppContext) {
+    let (picker, cx) = picker(cx);
+    let shown = |cx: &mut VisualTestContext| {
+        picker.read_with(cx, |picker, cx| picker.list.read(cx).delegate().len())
+    };
+    assert_eq!(shown(cx), 2);
+
+    for (from, expected) in [(2027, 1), (2090, 0)] {
+        cx.update(|window, cx| {
+              picker.update(cx, |picker, cx| {
+                        picker.set_filter(SeasonFilter::CustomRange { from: Some(from),
+                                                                      to:   None, },
+                                          window,
+                                          cx);
+                        picker.set_open(true, window, cx);
+                    });
+          });
+        cx.run_until_parked();
+        assert_eq!(shown(cx), expected, "from {from}");
+        let painted = if expected == 0 {
+            "season-empty"
+        }
+        else {
+            "season-row-0"
+        };
+        assert!(cx.debug_bounds(painted).is_some(), "{painted}");
+    }
+
+    cx.update(|window, cx| {
+          picker.update(cx, |picker, cx| {
+                    picker.set_filter(SeasonFilter::All, window, cx)
+                });
+      });
+    assert_eq!(shown(cx), 2);
 }

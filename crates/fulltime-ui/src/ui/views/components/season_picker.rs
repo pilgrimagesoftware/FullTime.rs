@@ -2,20 +2,22 @@
 //! selector bar. The closed state is a compact trigger; search, sort and filter
 //! controls live in its popover.
 
+mod list;
 mod model;
 #[cfg(test)]
 mod tests;
 
-use chrono::{Local, NaiveDate};
+use chrono::Local;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::list::{List, ListEvent, ListState};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::{Selectable as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, Context, Entity, EventEmitter, Focusable as _, SharedString, Subscription, Window,
-    div, px,
+    AnyElement, Context, Entity, EventEmitter, SharedString, Subscription, Window, div, px,
 };
+use list::{ROW_HEIGHT, SeasonList};
 pub use model::{SeasonFilter, SeasonOption, SeasonSort, filter_and_sort, parse_years};
 use rust_i18n::t;
 
@@ -36,7 +38,7 @@ pub struct SeasonPickerState {
     options_expanded: bool,
     sort:             SeasonSort,
     filter:           SeasonFilter,
-    search:           Entity<InputState>,
+    list:             Entity<ListState<SeasonList>>,
     from_year:        Entity<InputState>,
     to_year:          Entity<InputState>,
     _subscriptions:   Vec<Subscription>,
@@ -50,15 +52,25 @@ impl SeasonPickerState {
         let mut input = |placeholder: SharedString| {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
-        let search = input(t!("league_selector.search").to_string().into());
         let from_year = input(t!("season_picker.from_year").to_string().into());
         let to_year = input(t!("season_picker.to_year").to_string().into());
+        let list = cx.new(|cx| ListState::new(SeasonList::default(), window, cx).searchable(true));
 
-        let mut subscriptions = vec![cx.subscribe(&search, |_this, _input, event, cx| {
-                                           if matches!(event, InputEvent::Change) {
+        let mut subscriptions = vec![cx.subscribe(&list, |this, list, event, cx| match event {
+                                           ListEvent::Confirm(ix) => {
+                                               let id = list.read(cx).delegate().id_at(ix.row);
+                                               if let Some(id) = id {
+                                                   this.choose(id, cx);
+                                               }
+                                           }
+                                           ListEvent::Cancel => {
+                                               this.open = false;
                                                cx.notify();
                                            }
-                                       })];
+                                           ListEvent::Select(_) => {}
+                                       }),
+                                     // The count follows the list's own search.
+                                     cx.observe(&list, |_, _, cx| cx.notify())];
         for year in [&from_year, &to_year] {
             subscriptions.push(cx.subscribe(year, |this, _input, event, cx| {
                                      if matches!(event, InputEvent::Change) {
@@ -73,7 +85,7 @@ impl SeasonPickerState {
                options_expanded: false,
                sort: SeasonSort::default(),
                filter: SeasonFilter::default(),
-               search,
+               list,
                from_year,
                to_year,
                _subscriptions: subscriptions }
@@ -86,15 +98,15 @@ impl SeasonPickerState {
                             cx: &mut Context<Self>) {
         self.items = competitions.into_iter().map(SeasonOption::from).collect();
         self.selected_id = selected_id;
-        self.search
-            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.list
+            .update(cx, |list, cx| list.set_query("", window, cx));
         self.set_filter(SeasonFilter::All, window, cx);
     }
 
     /// Marks `id` as the current competition.
     pub fn set_selected(&mut self, id: String, cx: &mut Context<Self>) {
         self.selected_id = Some(id);
-        cx.notify();
+        self.sync_list(cx);
     }
 
     /// The current competition's ID.
@@ -105,10 +117,10 @@ impl SeasonPickerState {
     fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.open = open;
         if open {
-            let search = self.search.clone();
+            let list = self.list.clone();
             // Deferred so it wins over the popover focusing its own surface.
             window.defer(cx, move |window, cx| {
-                      search.read(cx).focus_handle(cx).focus(window, cx);
+                      list.update(cx, |list, cx| list.focus(window, cx));
                   });
         }
         cx.notify();
@@ -120,7 +132,7 @@ impl SeasonPickerState {
         self.selected_id = Some(id.clone());
         self.open = false;
         cx.emit(SeasonSelected(id));
-        cx.notify();
+        self.sync_list(cx);
     }
 
     /// Sets a preset filter, emptying the custom range inputs.
@@ -129,7 +141,7 @@ impl SeasonPickerState {
         for year in [&self.from_year, &self.to_year] {
             year.update(cx, |input, cx| input.set_value("", window, cx));
         }
-        cx.notify();
+        self.sync_list(cx);
     }
 
     fn apply_custom_range(&mut self, cx: &mut Context<Self>) {
@@ -148,15 +160,20 @@ impl SeasonPickerState {
         else {
             SeasonFilter::CustomRange { from, to }
         };
-        cx.notify();
+        self.sync_list(cx);
     }
 
-    fn visible(&self, today: NaiveDate, cx: &Context<Self>) -> Vec<&SeasonOption> {
-        filter_and_sort(&self.items,
-                        &self.search.read(cx).value(),
-                        self.filter,
-                        self.sort,
-                        today)
+    /// Hands the items, filter, sort and selection to the list.
+    fn sync_list(&mut self, cx: &mut Context<Self>) {
+        self.list.update(cx, |list, cx| {
+                     list.delegate_mut().set_source(self.items.clone(),
+                                                    self.selected_id.clone(),
+                                                    self.filter,
+                                                    self.sort,
+                                                    Local::now().date_naive());
+                     cx.notify();
+                 });
+        cx.notify();
     }
 
     fn selected_label(&self) -> SharedString {
@@ -178,7 +195,7 @@ impl SeasonPickerState {
                                                 .selected(self.sort == sort)
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                                 this.sort = sort;
-                                                                cx.notify();
+                                                                this.sync_list(cx);
                                                             }))
                              });
         labeled_row(t!("season_picker.sort").to_string(), buttons)
@@ -220,39 +237,14 @@ impl SeasonPickerState {
              .into_any_element()
     }
 
-    fn render_list(&self, visible: &[&SeasonOption], cx: &mut Context<Self>) -> AnyElement {
-        if visible.is_empty() {
-            return div().py(px(12.0))
-                        .text_size(px(12.0))
-                        .child(t!("season_picker.empty").to_string())
-                        .into_any_element();
-        }
-        // ponytail: every row is laid out; virtualize if a plugin ever lists
-        // thousands of competitions.
-        let rows = visible.iter().map(|option| {
-                                     let id = option.id.clone();
-                                     Button::new(SharedString::from(format!("season-{id}")))
-                .ghost()
-                .w_full()
-                .selected(Some(id.as_str()) == self.selected_id())
-                .child(div().w_full().child(option.label.clone()))
-                .on_click(cx.listener(move |this, _, _, cx| this.choose(id.clone(), cx)))
-                                 });
-        div().id("season-list")
-             .flex()
-             .flex_col()
-             .max_h(px(LIST_MAX_HEIGHT))
-             .overflow_y_scroll()
-             .children(rows)
-             .into_any_element()
-    }
-
     fn render_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        let visible = self.visible(Local::now().date_naive(), cx);
+        let shown = self.list.read(cx).delegate().len();
         let count = t!("season_picker.count",
-                       shown = visible.len(),
+                       shown = shown,
                        total = self.items.len()).to_string();
-        let list = self.render_list(&visible, cx);
+        // The list is virtualized, so it needs a definite height: the search
+        // field plus the rows, or room for the empty state.
+        let height = (ROW_HEIGHT * shown.max(2) as f32).min(LIST_MAX_HEIGHT) + ROW_HEIGHT + 8.0;
         let toggle = Button::new("season-options").ghost()
                                                   .small()
                                                   .label(t!("season_picker.options").to_string())
@@ -267,14 +259,15 @@ impl SeasonPickerState {
              .flex_col()
              .gap(px(8.0))
              .w(px(PANEL_WIDTH))
-             .child(Input::new(&self.search))
              .child(toggle)
              .when(self.options_expanded, |this| {
                  this.child(self.render_sort(cx))
                      .child(self.render_filters(cx))
              })
              .child(div().text_size(px(11.0)).child(count))
-             .child(list)
+             .child(div().h(px(height))
+                         .child(List::new(&self.list).search_placeholder(
+                             t!("league_selector.search").to_string())))
              .into_any_element()
     }
 }

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use gpui_kit::component::IconName;
 use gpui_kit::component::Sizable;
+use gpui_kit::component::accordion::Accordion;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, div, px};
@@ -22,11 +23,11 @@ const PLACEHOLDER_MATCHDAY_COUNT: usize = 6;
 pub fn render_history_screen(colors: &ColorTokens, data: &CompetitionData,
                              open_rows: &HashSet<usize>, cx: &mut Context<RootView>)
                              -> AnyElement {
-    let (kicker, rows) = if data.matches.is_empty() {
-        ("Bundesliga".to_owned(), placeholder_rows(colors, open_rows, cx))
+    let (kicker, matchdays) = if data.matches.is_empty() {
+        ("Bundesliga".to_owned(), placeholder_matchdays(colors, open_rows))
     }
     else {
-        (data.name().to_owned(), matchday_rows(colors, data, open_rows, cx))
+        (data.name().to_owned(), matchdays(colors, data, open_rows, cx))
     };
 
     let back_button =
@@ -41,7 +42,7 @@ pub fn render_history_screen(colors: &ColorTokens, data: &CompetitionData,
                                                    this.set_screen(AppScreen::Standings, cx);
                                                }));
     let hero = render_hero(kicker,
-                           t!("history.matchday_count", count = rows.len()).to_string(),
+                           t!("history.matchday_count", count = matchdays.len()).to_string(),
                            div(),
                            cx);
 
@@ -50,13 +51,19 @@ pub fn render_history_screen(colors: &ColorTokens, data: &CompetitionData,
          .gap(px(16.0))
          .child(back_button)
          .child(hero)
-         .child(div().flex().flex_col().gap(px(8.0)).children(rows))
+         .child(render_accordion(matchdays, cx))
          .into_any_element()
 }
 
-fn matchday_rows(colors: &ColorTokens, data: &CompetitionData, open_rows: &HashSet<usize>,
-                 cx: &mut Context<RootView>)
-                 -> Vec<AnyElement> {
+/// One matchday: its label and, while expanded, its fixtures.
+struct Matchday {
+    label: String,
+    body:  Option<Vec<AnyElement>>,
+}
+
+fn matchdays(colors: &ColorTokens, data: &CompetitionData, open_rows: &HashSet<usize>,
+             cx: &mut Context<RootView>)
+             -> Vec<Matchday> {
     group_matchdays(&data.matches).into_iter()
                                   .enumerate()
                                   .map(|(ix, group)| {
@@ -68,18 +75,20 @@ fn matchday_rows(colors: &ColorTokens, data: &CompetitionData, open_rows: &HashS
                                                })
                                                .collect()
                                                                         });
-                                      render_matchday_row(colors, ix, group.label, body, cx)
+                                      Matchday { label: group.label,
+                                                 body }
                                   })
                                   .collect()
 }
 
-fn placeholder_rows(colors: &ColorTokens, open_rows: &HashSet<usize>, cx: &mut Context<RootView>)
-                    -> Vec<AnyElement> {
+fn placeholder_matchdays(colors: &ColorTokens, open_rows: &HashSet<usize>) -> Vec<Matchday> {
     (0..PLACEHOLDER_MATCHDAY_COUNT).map(|ix| {
                                        let label = t!("history.matchday_number", number = ix + 1);
-                                       let body = open_rows.contains(&ix)
-                                                           .then(|| placeholder_fixtures(colors));
-                                       render_matchday_row(colors, ix, label.to_string(), body, cx)
+                                       Matchday { label: label.to_string(),
+                                                  body:  open_rows.contains(&ix)
+                                                                  .then(|| {
+                                                                      placeholder_fixtures(colors)
+                                                                  }), }
                                    })
                                    .collect()
 }
@@ -99,49 +108,60 @@ fn placeholder_fixtures(colors: &ColorTokens) -> Vec<AnyElement> {
            .collect()
 }
 
-/// One accordion row; `body` is `Some` while the row is expanded.
-fn render_matchday_row(colors: &ColorTokens, ix: usize, label: String,
-                       body: Option<Vec<AnyElement>>, cx: &mut Context<RootView>)
-                       -> AnyElement {
-    let chevron = if body.is_some() { "▾" } else { "▸" };
-    let standings_link = div().id(("history-standings", ix))
-                              .text_size(px(12.0))
-                              .text_color(colors.accent)
-                              .child(t!("history.view_standings").to_string())
-                              .on_click(cx.listener(|this, _event, _window, cx| {
-                                              cx.stop_propagation();
-                                              this.set_screen(AppScreen::Standings, cx);
-                                          }));
+/// The matchdays as an accordion; any number of them can be open.
+fn render_accordion(matchdays: Vec<Matchday>, cx: &mut Context<RootView>) -> Accordion {
+    let view = cx.entity();
+    let accordion = Accordion::new("history-matchdays").multiple(true)
+                                                       .h_auto()
+                                                       .on_toggle_click(move |open, _window, cx| {
+                                                           view.update(cx, |this, cx| {
+                                                                   this.set_history_rows(open, cx);
+                                                               });
+                                                       });
 
-    div().flex()
-         .flex_col()
-         .rounded(px(12.0))
-         .border_1()
-         .border_color(colors.border)
-         .overflow_hidden()
-         .child(div().id(("history-row", ix))
-                     .flex()
-                     .items_center()
-                     .justify_between()
-                     .px(px(14.0))
-                     .py(px(10.0))
-                     .bg(colors.surface_alt)
-                     .cursor_pointer()
-                     .on_click(cx.listener(move |this, _event, _window, cx| {
-                                     this.toggle_history_row(ix, cx);
-                                 }))
-                     .child(div().flex()
-                                 .items_center()
-                                 .gap(px(8.0))
-                                 .child(chevron)
-                                 .child(label))
-                     .child(standings_link))
-         .when_some(body, |this, rows| {
-             this.child(div().flex()
-                             .flex_col()
-                             .gap(px(6.0))
-                             .p(px(14.0))
-                             .children(rows))
-         })
-         .into_any_element()
+    matchdays.into_iter()
+             .enumerate()
+             .fold(accordion, |accordion, (ix, matchday)| {
+                 let link = standings_link(ix, cx);
+                 accordion.item(|item| {
+                              let title =
+                         div().flex()
+                              .flex_1()
+                              .items_center()
+                              .justify_between()
+                              .child(div().debug_selector(move || format!("history-label-{ix}"))
+                                          .child(matchday.label.clone()))
+                              .child(div().debug_selector(move || format!("history-link-{ix}"))
+                                          .child(link));
+                              let item = item.title(title)
+                                             .accessibility_label(matchday.label)
+                                             .open(matchday.body.is_some());
+                              match matchday.body {
+                         Some(rows) => {
+                             item.child(div().debug_selector(move || format!("history-body-{ix}"))
+                                             .flex()
+                                             .flex_col()
+                                             .gap(px(6.0))
+                                             .children(rows))
+                         }
+                         None => item,
+                     }
+                          })
+             })
+}
+
+/// A link in a matchday's header; `Button` keeps its click from toggling the
+/// row.
+fn standings_link(ix: usize, cx: &mut Context<RootView>) -> Button {
+    Button::new(("history-standings", ix)).link()
+                                          .xsmall()
+                                          .label(t!("history.view_standings").to_string())
+                                          .on_click(cx.listener(|this, _event, _window, cx| {
+                                                          // The header is the
+                                                          // row's toggle; don't
+                                                          // let the click reach
+                                                          // it.
+                                                          cx.stop_propagation();
+                                                          this.set_screen(AppScreen::Standings, cx);
+                                                      }))
 }

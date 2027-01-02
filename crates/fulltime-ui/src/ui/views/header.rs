@@ -6,8 +6,10 @@
 //! `ui::views::components::league_selector` — since leagues are no longer a
 //! fixed list of five.
 
+use gpui_kit::component::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, MouseButton, div, px};
+use gpui_kit::{Context, div, px};
 use rust_i18n::t;
 
 use crate::data::theme::{ColorTokens, FullTimeTheme, ThemeKey};
@@ -43,7 +45,7 @@ pub fn render_header(colors: &ColorTokens, active_screen: AppScreen, theme_key: 
          .child(render_brand(colors, cx))
          .child(render_screen_nav(active_screen, cx))
          .child(div().flex_1())
-         .child(render_theme_toggle(theme_key, colors, cx))
+         .child(render_theme_toggle(theme_key, cx))
 }
 
 fn render_brand(colors: &ColorTokens, cx: &mut Context<RootView>) -> impl IntoElement {
@@ -74,25 +76,21 @@ fn render_screen_nav(active_screen: AppScreen, cx: &mut Context<RootView>) -> im
                      }))
 }
 
-fn render_theme_toggle(theme_key: ThemeKey, colors: &ColorTokens, cx: &mut Context<RootView>)
-                       -> impl IntoElement {
+fn render_theme_toggle(theme_key: ThemeKey, cx: &mut Context<RootView>) -> impl IntoElement {
     let icon = match theme_key {
-        ThemeKey::Pitch => "☀",
-        ThemeKey::PitchNight => "☾",
+        ThemeKey::Pitch => IconName::Sun,
+        ThemeKey::PitchNight => IconName::Moon,
     };
+    let label = t!("header.toggle_theme").to_string();
 
-    div().id("theme-toggle")
-         .flex()
-         .items_center()
-         .justify_center()
-         .size(px(32.0))
-         .rounded_full()
-         .bg(colors.surface_alt)
-         .text_color(colors.text_primary)
-         .cursor_pointer()
-         .on_mouse_up(MouseButton::Left,
-                      cx.listener(|this, _event, _window, cx| {
-                            this.toggle_theme(cx);
-                        }))
-         .child(icon)
+    let button = Button::new("theme-toggle").ghost()
+                                            .rounded(px(16.0))
+                                            .icon(icon)
+                                            .tooltip(label.clone())
+                                            .accessibility_label(label)
+                                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                                            this.toggle_theme(cx);
+                                                        }));
+
+    div().debug_selector(|| "theme-toggle".into()).child(button)
 }

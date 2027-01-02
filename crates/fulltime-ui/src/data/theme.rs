@@ -353,6 +353,28 @@ pub fn apply_theme_colors(theme: &mut gpui_kit::component::Theme, colors: &Color
     theme.tokens.status_bar = colors.surface_alt.into();
     theme.tokens.status_bar_border = colors.border.into();
 
+    theme.colors.group_box = colors.surface;
+    theme.colors.group_box_foreground = colors.text_primary;
+    theme.colors.accordion = colors.surface_alt;
+    theme.colors.skeleton = colors.surface_alt;
+    theme.colors.list = colors.surface;
+    theme.colors.list_active = colors.accent_soft;
+    theme.colors.list_active_border = colors.accent;
+    theme.colors.list_even = colors.surface;
+    theme.colors.list_head = colors.surface_alt;
+    theme.colors.list_hover = colors.hover;
+
+    theme.tokens.group_box = colors.surface.into();
+    theme.tokens.group_box_foreground = colors.text_primary.into();
+    theme.tokens.accordion = colors.surface_alt.into();
+    theme.tokens.skeleton = colors.surface_alt.into();
+    theme.tokens.list = colors.surface.into();
+    theme.tokens.list_active = colors.accent_soft.into();
+    theme.tokens.list_active_border = colors.accent.into();
+    theme.tokens.list_even = colors.surface.into();
+    theme.tokens.list_head = colors.surface_alt.into();
+    theme.tokens.list_hover = colors.hover.into();
+
     theme.colors.table = colors.surface;
     theme.colors.table_head = colors.surface_alt;
     theme.colors.table_head_foreground = colors.text_secondary;

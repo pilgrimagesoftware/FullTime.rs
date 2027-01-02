@@ -110,8 +110,8 @@ fn fixture(day: u8, status: FixtureStatusSnapshot) -> FixtureSnapshot {
 }
 
 /// A view whose startup fetch of competition `a` hasn't run yet.
-fn setup(cx: &mut TestAppContext)
-         -> (Entity<RootView>, &mut VisualTestContext, Arc<Mutex<Vec<String>>>) {
+pub(super) fn setup(cx: &mut TestAppContext)
+                    -> (Entity<RootView>, &mut VisualTestContext, Arc<Mutex<Vec<String>>>) {
     let fetched = Arc::new(Mutex::new(Vec::new()));
     let manager = FakeManager { fetched:  Arc::clone(&fetched),
                                 disabled: HashSet::from(["other".into()]), };
@@ -233,7 +233,7 @@ fn failed_refresh_keeps_the_data_and_selections(cx: &mut TestAppContext) {
                          view.open_team("h".into(), cx);
                          view.open_match("m1".into(), cx);
                          view.step_matchday(1, cx);
-                         view.toggle_history_row(0, cx);
+                         view.set_history_rows(&[0], cx);
                          state(view)
                      });
 

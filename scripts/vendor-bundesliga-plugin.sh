@@ -39,7 +39,10 @@ echo "Building Bundesliga plugin (--profile ${profile}, target wasm32-wasip2)...
   cargo build --profile "${profile}" --target wasm32-wasip2
 )
 
-wasm_path="${plugin_src}/target/wasm32-wasip2/${target_subdir}/fulltime_plugin_bundesliga.wasm"
+# A relative CARGO_TARGET_DIR resolves against the directory cargo ran in.
+target_dir="${CARGO_TARGET_DIR:-target}"
+[[ "${target_dir}" == /* ]] || target_dir="${plugin_src}/${target_dir}"
+wasm_path="${target_dir}/wasm32-wasip2/${target_subdir}/fulltime_plugin_bundesliga.wasm"
 manifest_path="${plugin_src}/manifest.toml"
 
 [[ -f "${wasm_path}" ]] || die "expected component not found at ${wasm_path}"
